@@ -12,7 +12,7 @@ window.Ads = (() => {
       },
       // 本番の広告ユニット ID（AdMob で作成したら入れる。空の種類は本番ビルドでは出さない）
       production: {
-        interstitial: '',
+        interstitial: 'ca-app-pub-6411535997477460/6461271335',
         rewarded: '',
         banner: 'ca-app-pub-6411535997477460/5293987338',
       },

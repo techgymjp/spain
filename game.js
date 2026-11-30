@@ -1977,7 +1977,7 @@ $('btnStart').addEventListener('click', () => { goFullscreen(); startRules(); })
 $('btnGo').addEventListener('click', () => { goFullscreen(); startCountdown(); });
 $('btnRetry').addEventListener('click', () => { goFullscreen(); startCountdown(); });
 // ---- 結果のシェア ----
-const GAME_URL = location.origin + location.pathname;
+const GAME_URL = 'https://techgym.jp/column/claude-code-game-tomatina/';   // シェアで紹介するページ
 const shareText = () => tr('share', { h: G.hits, r: G.received, s: score(), rank: rankOf(G.hits, G.received), url: '' }).trim();
 function openShare(url) { window.open(url, '_blank', 'noopener,noreferrer,width=600,height=560'); }
 $('btnShareNative').addEventListener('click', async () => {

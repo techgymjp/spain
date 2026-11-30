@@ -1197,7 +1197,7 @@ function splashFX(x, y, z, power = 1, withLight = true) {
   }
   if (withLight) {
     const L = LIGHTS[lightI = (lightI + 1) % LIGHTS.length];
-    L.l.position.copy(base).add(_v3.set(0, 0.3, 0)); L.life = 0.3; L.power = 60 * power;
+    L.l.position.copy(base).add(_v3.set(0, 0.3, 0)); L.life = 0.3; L.power = 22 * power; L.l.color.setHex(0xff6a30);
   }
 }
 function updateSplashFX(dt) {
@@ -1221,6 +1221,65 @@ function updateSplashFX(dt) {
     if (L.life <= 0) { L.l.intensity = 0; continue; }
     L.life -= dt;
     L.l.intensity = L.power * Math.max(0, L.life / 0.3) ** 1.5;
+  }
+}
+// ---- 花火（自分のトマトが命中したとき、その人の頭上に上がる） ----
+const FW_COLS = [0xff2020, 0xffcc00, 0xffffff, 0x22e05a, 0x2a8cff, 0xff4fc0, 0xff8a00, 0xb05cff];
+const SPARKS = [];
+for (let i = 0; i < 700; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, depthWrite: false, fog: false }));
+  sp.visible = false; scene.add(sp); SPARKS.push({ sp, v: new V3(), life: 0, max: 1, size: 0.1, tw: 0 });
+}
+let sparkI = 0;
+const ROCKETS = [];
+function spark(pos, vel, color, life, size, tw = 0) {
+  const s = SPARKS[sparkI = (sparkI + 1) % SPARKS.length];
+  s.sp.position.copy(pos); s.v.copy(vel); s.life = s.max = life; s.size = size; s.tw = tw;
+  s.sp.material.color.setHex(color); s.sp.visible = true;
+}
+function launchFirework(x, y, z) {
+  ROCKETS.push({ pos: M(x, y, z, new V3()), vel: new V3(rand(-0.4, 0.4), 6.2, rand(-0.4, 0.4)), t: 0, fuse: 0.42, cols: [choice(FW_COLS), choice(FW_COLS), choice(FW_COLS)] });
+  sfx.fwLaunch(0.8);
+}
+function burstFirework(r) {
+  // 外側の大きな輪（2色）＋内側の輪＋中心のきらめき
+  for (let i = 0; i < 110; i++) {
+    const u = rand(-1, 1), a = rand(0, TAU), k = Math.sqrt(1 - u * u);
+    const sp = rand(5.5, 7.2);
+    spark(r.pos, _v1.set(k * Math.cos(a) * sp, u * sp, k * Math.sin(a) * sp), i % 2 ? r.cols[0] : r.cols[1], rand(1.1, 1.6), rand(0.26, 0.38), 1);
+  }
+  for (let i = 0; i < 50; i++) {
+    const u = rand(-1, 1), a = rand(0, TAU), k = Math.sqrt(1 - u * u);
+    const sp = rand(2.6, 3.4);
+    spark(r.pos, _v1.set(k * Math.cos(a) * sp, u * sp, k * Math.sin(a) * sp), r.cols[2], rand(0.8, 1.1), rand(0.22, 0.3), 1);
+  }
+  for (let i = 0; i < 24; i++) spark(r.pos, _v1.set(rand(-1.5, 1.5), rand(-1.5, 1.5), rand(-1.5, 1.5)), 0xffffff, rand(0.25, 0.45), 0.5, 0);
+  const f = FLASHES[flashI = (flashI + 1) % FLASHES.length];
+  f.life = f.max = 0.4; f.size = 5; f.sp.visible = true; f.sp.position.copy(r.pos); f.sp.material.color.setHex(r.cols[0]);
+  const L = LIGHTS[lightI = (lightI + 1) % LIGHTS.length];
+  L.l.position.copy(r.pos); L.life = 0.3; L.power = 35; L.l.color.setHex(r.cols[0]);
+  const d = r.pos.distanceTo(camera.position);
+  sfx.fwBang(clamp(1.4 - d / 40, 0.35, 1));
+}
+function updateFireworks(dt) {
+  for (const r of ROCKETS) {
+    r.t += dt;
+    r.vel.y -= 4 * dt;
+    r.pos.addScaledVector(r.vel, dt);
+    spark(r.pos, _v1.set(rand(-0.3, 0.3), rand(-1, -0.3), rand(-0.3, 0.3)), 0xffb050, 0.4, 0.2);
+    if (r.t >= r.fuse) { burstFirework(r); r.done = true; }
+  }
+  for (let i = ROCKETS.length - 1; i >= 0; i--) if (ROCKETS[i].done) ROCKETS.splice(i, 1);
+  for (const s of SPARKS) {
+    if (s.life <= 0) continue;
+    s.life -= dt;
+    s.v.multiplyScalar(1 - 1.6 * dt); s.v.y -= 2.4 * dt;
+    s.sp.position.addScaledVector(s.v, dt);
+    const k = Math.max(0, s.life / s.max);
+    let o = Math.min(1, k * 1.8);
+    if (s.tw && k < 0.45) o *= 0.4 + 0.6 * (Math.sin(s.life * 60) > 0 ? 1 : 0);   // 消える前にきらめく
+    s.sp.material.opacity = o; s.sp.scale.setScalar(s.size * (0.6 + 0.4 * k));
+    if (s.life <= 0) s.sp.visible = false;
   }
 }
 function burst(x, y, n, size, colors, spread = 1, grav = 600) {
@@ -1446,6 +1505,13 @@ function splatCore(v) {
   for (let i = 0; i < 7; i++) noiseHit(0.035, rand(2500, 6500), 0.2 * v * rand(0.5, 1), 'bandpass', 3, 0.06 + rand(0, 0.35));
 }
 const SYNTH = {
+  fwLaunch() { tone(520, 0.55, 0.09, 'sine', 2400); noiseSweep(0.55, 1200, 6000, 0.09, 6); },
+  fwBang() {
+    tone(68, 0.7, 0.85, 'sine', 28);
+    noiseHit(1.0, 900, 0.9, 'lowpass', 0.7);
+    noiseHit(0.25, 3000, 0.35, 'bandpass', 0.8);
+    for (let i = 0; i < 18; i++) noiseHit(0.03, rand(3000, 7500), rand(0.08, 0.2), 'bandpass', 4, 0.25 + rand(0, 0.9));
+  },
   windup() { noiseSweep(0.3, 500, 1400, 0.12, 0.9); noiseHit(0.08, 300, 0.08, 'lowpass', 1, 0.12); },
   splat(v = 0.6) { splatCore(v); },
   hit() {
@@ -1486,7 +1552,7 @@ const SYNTH = {
 
 // ---- 効果音とBGMはゲーム開始前に音声データにしておく（スマホで途切れないように） ----
 const SND = {};
-const SFX_LIST = { windup: 0.45, throw: 0.75, splat: 0.55, hit: 0.6, whiz: 0.3, hitme: 0.7, cannon: 1.6, horn: 0.9, foul: 0.5, pick: 0.25, step: 0.1, beep: 0.2, bump: 0.6 };
+const SFX_LIST = { fwLaunch: 0.6, fwBang: 1.4, windup: 0.45, throw: 0.75, splat: 0.55, hit: 0.6, whiz: 0.3, hitme: 0.7, cannon: 1.6, horn: 0.9, foul: 0.5, pick: 0.25, step: 0.1, beep: 0.2, bump: 0.6 };
 let soundReady = false;
 async function renderOffline(dur, fn, musicBus = false) {
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -1893,6 +1959,7 @@ function hitPerson(per, pr) {
   sfx.hit(clamp(1.4 - rel / 40, 0.45, 1));
   if (pr.foul) { addFloat(sp.x, sp.y - 20, tr('float.foul'), '#ffd54a'); return; }
   G.hits++;
+  launchFirework(per.x, 2.0 * per.hgt, per.z);
   G.combo++; G.comboT = 2.6; G.maxCombo = Math.max(G.maxCombo, G.combo);
   addFloat(sp.x, sp.y - 20, G.combo > 1 ? `HIT! ×${G.combo}` : 'HIT!', '#fff');
   if (G.combo % 5 === 0) addMsg(tr('msg.combo', { n: G.combo }), '#ffe14d', 1.4);
@@ -1907,18 +1974,8 @@ function getHit(pr) {
   if (me.blots.length > 14) me.blots.shift();
   const P = toScreenSafe(pl.x + rand(-0.1, 0.1), rand(1.2, 1.7), pl.z);
   addBlot(PLAYER_H, true);
-  splashFX(pl.x, 1.45, pl.z - 0.05, 1.35, true);
-  const ix = P.x, iy = P.y;
-  for (let i = 0; i < 45; i++) {
-    const a = rand(0, TAU), sp = rand(150, 700);
-    const seed = Math.random() < 0.15;
-    G.particles.push({ x: ix, y: iy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 200, g: 1300, life: rand(0.35, 0.7), r: seed ? rand(1.5, 3) : rand(3, 10), c: seed ? '#f1d48a' : choice(REDS) });
-  }
-  G.fx.push({ x: ix, y: iy, life: 0.4, max: 0.4, r: rand(55, 80), rot: rand(0, TAU), spikes: Array.from({ length: 12 }, () => rand(0.55, 1.25)) });
-  for (let i = 0; i < 2; i++) {
-    G.drops.push({ x: rand(60, W - 60), y: rand(60, H - 120), r: rand(8, 16), vy: rand(20, 70), life: rand(0.6, 1.0), max: 1.0 });
-  }
-  if (G.drops.length > 10) G.drops.splice(0, G.drops.length - 10);
+  splashFX(pl.x, 1.45, pl.z - 0.05, 1.6, true);
+  const ix = P.x, iy = P.y;   // 被弾の表示は3Dの飛沫に統一（2Dの飛び散り模様・雫は使わない）
   G.hurt = 1;
   G.shake = Math.max(G.shake, 0.35);
   sfx.hitme();
@@ -1953,6 +2010,7 @@ function update(dt) {
   updateEffects(dt);
   updateBlots(dt);
   updateSplashFX(dt);
+  updateFireworks(dt);
 }
 function idleCamera(dt) {
   // タイトル画面ではゆっくり通りを進む

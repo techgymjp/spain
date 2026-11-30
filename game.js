@@ -1785,8 +1785,21 @@ function goFullscreen() {
 $('btnStart').addEventListener('click', () => { goFullscreen(); startRules(); });
 $('btnGo').addEventListener('click', () => { goFullscreen(); startCountdown(); });
 $('btnRetry').addEventListener('click', () => { goFullscreen(); startCountdown(); });
+// ---- 結果のシェア ----
+const GAME_URL = location.origin + location.pathname;
+const shareText = () => tr('share', { h: G.hits, r: G.received, s: score(), rank: rankOf(G.hits, G.received), url: '' }).trim();
+function openShare(url) { window.open(url, '_blank', 'noopener,noreferrer,width=600,height=560'); }
+$('btnShareNative').addEventListener('click', async () => {
+  const text = shareText();
+  if (navigator.share) {
+    try { await navigator.share({ title: tr('doc.title'), text, url: GAME_URL }); } catch (e) { /* キャンセル */ }
+  } else openShare(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(GAME_URL)}&hashtags=LaTomatina`);
+});
+$('shareX').addEventListener('click', () => openShare(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText())}&url=${encodeURIComponent(GAME_URL)}&hashtags=LaTomatina`));
+$('shareLine').addEventListener('click', () => openShare(`https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(GAME_URL)}&text=${encodeURIComponent(shareText())}`));
+$('shareFb').addEventListener('click', () => openShare(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(GAME_URL)}`));
 $('btnShare').addEventListener('click', () => {
-  const s = tr('share', { h: G.hits, r: G.received, s: score(), url: location.href });
+  const s = shareText() + ' ' + GAME_URL;
   const done = () => { $('btnShare').textContent = tr('btn.copied'); setTimeout(() => { $('btnShare').textContent = tr('btn.share'); }, 1500); };
   if (navigator.clipboard) navigator.clipboard.writeText(s).then(done, () => {});
 });

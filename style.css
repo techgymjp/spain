@@ -116,3 +116,15 @@ kbd {
 /* 端末に合った操作説明だけを表示 */
 html.touch .pc-only { display: none; }
 html:not(.touch) .sp-only { display: none; }
+
+/* 結果のシェア */
+.share { margin-top: 12px; }
+.share-h { margin: 0 0 6px; font-size: 13px; font-weight: 800; color: var(--red-dark); }
+.share-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; align-items: center; }
+.share-main { padding: 8px 20px; font-size: 16px; background: #fff; }
+.sbtn { font-family: var(--font); font-weight: 800; height: 40px; min-width: 40px; padding: 0 12px; border-radius: 999px; border: none; color: #fff; cursor: pointer; font-size: 15px; }
+.sbtn:active { transform: translateY(2px); }
+.sx { background: #111; font-size: 18px; }
+.sline { background: #06c755; font-size: 12px; }
+.sfb { background: #1877f2; font-size: 20px; font-family: Arial, sans-serif; }
+.scopy { background: #7a4a3a; font-size: 13px; }

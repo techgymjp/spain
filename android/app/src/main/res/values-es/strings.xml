@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Short name on the home screen (Spanish) -->
+    <string name="app_name">Tomatina</string>
+    <string name="title_activity_main">Tomatina</string>
+</resources>

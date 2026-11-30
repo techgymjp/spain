@@ -38,6 +38,35 @@
 - 街並み・看板・顔などのテクスチャ、人物モデル、効果音・BGMはすべてコードで生成しています（外部アセットなし）
 - 人物は関節つきの3Dモデル（部品は関節ごとにまとめて描画を軽量化）。遠くの人は簡易モデルをインスタンス描画
 
+## Android アプリ
+
+Capacitor で Android アプリにしています（ゲームのファイルはアプリに同梱。オフラインで遊べます）。
+手順と構成は techgymjp/jet-fighter の `docs/ANDROID_PORTING.md` に合わせています。
+
+- 動作確認用 APK（テスト広告・デバッグ署名）：リリース画面 https://github.com/techgymjp/spain/releases/tag/android-latest
+- APK を直接ダウンロード：https://github.com/techgymjp/spain/releases/latest/download/tomatina.apk
+- スマホで読み取ってリリース画面を開く：
+
+  <img src="docs/apk-qr.png" width="200" alt="Android 版 APK のリリース画面の QR コード">
+
+| 項目 | 内容 |
+| --- | --- |
+| パッケージ名 | `jp.techgym.spain` |
+| アプリ名（ホーム画面） | トマティーナ（英語・スペイン語の端末では Tomatina） |
+| 画面の向き | 横画面（sensorLandscape）・全画面・プレイ中は画面を消さない |
+| 広告（AdMob） | バナー：トップ・あそびかた・ポーズ・結果画面の下中央／全画面広告：プレイ開始・トップへ戻る・ポーズからの再開・もう一度 のたびに／リワード：時間切れのあと「広告を見て15秒延長」（1ゲーム1回） |
+| ビルド | GitHub Actions（`.github/workflows/android.yml`）。既定ブランチの push で APK を Release `android-latest` に載せ、Secrets があれば Google Play 用の署名付き AAB を Artifact に上げる |
+
+ローカルで Android プロジェクトを更新する場合：
+
+```bash
+npm ci
+npm run android:sync
+```
+
+- `npm run build:app` は `www/` にアプリ用のファイルを作ります（Web 版だけのテスト用コード `// @web-only` と PWA 用の設定を取り除く）。`ADMOB_MODE=production` を付けると本番の広告になります
+- Web 版（GitHub Pages）はビルド不要で、リポジトリのファイルをそのまま配信しています
+
 ## 公開
 ビルド不要の静的サイト（`index.html` / `style.css` / `game.js` / `vendor/`）です。GitHub Pages（`main` ブランチ / ルート）で公開しています。
 
@@ -46,3 +75,9 @@
 ```bash
 python3 -m http.server 8000
 ```
+
+## ライセンス
+
+著作権はテックジム株式会社に帰属します（All rights reserved）。許可なく複製・改変・再配布すること、Web サイトやアプリ（Google Play、App Store など）として公開・販売すること、名前・ロゴ・アイコン・画像を使うことを禁止します。
+テックジムの受講生が学習目的で複製・改変することは許可しますが、アプリストアでの公開・広告の掲載・販売などの商用利用は禁止です。詳しくは [LICENSE](LICENSE) をご覧ください。
+同梱の three.js は MIT License です（`vendor/three.LICENSE`）。

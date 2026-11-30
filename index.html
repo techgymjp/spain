@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#1a0705">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="トマティーナ">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon.svg">
+<meta name="mobile-web-app-capable" content="yes"> <!-- web-only -->
+<meta name="apple-mobile-web-app-capable" content="yes"> <!-- web-only -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"> <!-- web-only -->
+<meta name="apple-mobile-web-app-title" content="トマティーナ"> <!-- web-only -->
+<link rel="manifest" href="manifest.webmanifest"> <!-- web-only -->
+<link rel="apple-touch-icon" href="icon.svg"> <!-- web-only -->
 <title>ラ・トマティーナ</title>
 <meta name="description" content="スペイン・ブニョールのトマト祭り「ラ・トマティーナ」を追体験するWEBゲーム。街を走って逃げて投げる60秒間のトマト合戦！">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍅</text></svg>">
@@ -26,11 +26,13 @@
     <div class="langs"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="es">Español</button></div>
     <p class="kicker" data-i18n="title.kicker"></p>
     <h1 data-i18n="title.name"></h1>
-    <p class="lead" data-i18n="title.lead"></p>
+    <p class="lead" data-i18n="title.short"></p>
+    <p id="best" class="best"></p>
     <div class="buttons">
       <button id="btnStart" class="btn primary"></button>
+      <button id="btnHow" class="btn" data-i18n="btn.how"></button>
     </div>
-    <p id="best" class="best"></p>
+    <p class="legal"><span id="buildInfo"></span> <a id="privacyLink" href="https://techgym.jp/privacy-policy/" data-i18n-href="url.privacy" target="_blank" rel="noopener" data-i18n="legal.privacy"></a><span id="adPrivacy" class="hidden"> ｜ <a href="#" id="adPrivacyLink" data-i18n="legal.adSettings"></a></span></p>
   </div>
 </section>
 
@@ -50,7 +52,8 @@
     </table>
     <p class="tip" data-i18n="rules.tip"></p>
     <div class="buttons">
-      <button id="btnGo" class="btn primary" data-i18n="btn.go"></button>
+      <button id="btnGo" class="btn primary" data-i18n="btn.play"></button>
+      <button id="btnRulesTop" class="btn" data-i18n="btn.top"></button>
     </div>
   </div>
 </section>
@@ -81,9 +84,35 @@
     </div>
     <div class="buttons">
       <button id="btnRetry" class="btn primary" data-i18n="btn.retry"></button>
+      <button id="btnResTop" class="btn" data-i18n="btn.top"></button>
     </div>
   </div>
 </section>
+
+<section id="pause" class="screen hidden">
+  <div class="card small">
+    <h2 data-i18n="pause.h"></h2>
+    <div class="buttons">
+      <button id="btnResume" class="btn primary" data-i18n="btn.resume"></button>
+      <button id="btnPauseTop" class="btn" data-i18n="btn.top"></button>
+    </div>
+  </div>
+</section>
+
+<section id="extend" class="screen hidden">
+  <div class="card small">
+    <h2 data-i18n="ext.h"></h2>
+    <p class="lead" data-i18n="ext.q"></p>
+    <div class="buttons">
+      <button id="btnExtWatch" class="btn primary" data-i18n="btn.extWatch"></button>
+      <button id="btnExtSkip" class="btn" data-i18n="btn.extSkip"></button>
+    </div>
+    <div class="extbar"><i id="extBar"></i></div>
+    <p id="extNote" class="best"></p>
+  </div>
+</section>
+
+<button id="pauseBtn" class="hidden" aria-label="pause">⏸</button>
 
 <div id="touch" class="hidden">
   <div id="joy"><div id="knob"></div></div>
@@ -97,6 +126,9 @@
 <button id="mute" aria-label="サウンド切替">🔊</button>
 
 <script src="i18n.js"></script>
+<script src="js/ads-config.js"></script>
+<script src="js/build-info.js"></script>
+<script src="js/ads.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <script type="module" src="game.js"></script>
 </body>

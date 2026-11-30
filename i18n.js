@@ -2,6 +2,12 @@
 (() => {
   const D = {
     ja: {
+      'btn.play': 'プレイ', 'btn.how': 'あそびかた', 'btn.top': 'トップへ戻る', 'pause.h': 'ポーズ', 'btn.resume': '再開',
+      'ext.h': '時間切れ！', 'ext.q': '広告を見て <strong>15秒延長</strong> しますか？（1ゲーム1回）', 'btn.extWatch': '広告を見て延長', 'btn.extSkip': '結果を見る',
+      'ext.loading': '広告を読み込み中…', 'ext.fail': '広告を読み込めませんでした', 'msg.extended': '延長戦！ あと15秒！',
+      'res.extended': '／延長 {n}回', 'share.ext': '（延長{n}回）',
+      'legal.privacy': 'プライバシーポリシー', 'url.privacy': 'https://techgym.jp/privacy-policy/', 'legal.adSettings': '広告の設定',
+      'title.short': 'ブニョールの街を走り回り、<strong>60秒間</strong>トマトを投げ合おう！',
       'doc.title': 'ラ・トマティーナ',
       'title.kicker': 'Buñol, España — 8月最終水曜日',
       'title.name': '🍅 ラ・トマティーナ 🍅',
@@ -67,6 +73,12 @@
       ],
     },
     en: {
+      'btn.play': 'Play', 'btn.how': 'How to play', 'btn.top': 'Back to title', 'pause.h': 'Paused', 'btn.resume': 'Resume',
+      'ext.h': "Time's up!", 'ext.q': 'Watch an ad to get <strong>15 more seconds</strong>? (once per game)', 'btn.extWatch': 'Watch ad & extend', 'btn.extSkip': 'See results',
+      'ext.loading': 'Loading ad…', 'ext.fail': 'The ad could not be loaded', 'msg.extended': 'Overtime! 15 more seconds!',
+      'res.extended': ' / Extensions {n}', 'share.ext': ' ({n} extension)',
+      'legal.privacy': 'Privacy policy', 'url.privacy': 'https://techgym.jp/privacy-policy-en/', 'legal.adSettings': 'Ad settings',
+      'title.short': 'Run through Buñol and throw tomatoes for <strong>60 seconds</strong>!',
       'doc.title': 'La Tomatina',
       'title.kicker': 'Buñol, Spain — last Wednesday of August',
       'title.name': '🍅 La Tomatina 🍅',
@@ -132,6 +144,12 @@
       ],
     },
     es: {
+      'btn.play': 'Jugar', 'btn.how': 'Cómo jugar', 'btn.top': 'Volver al inicio', 'pause.h': 'Pausa', 'btn.resume': 'Continuar',
+      'ext.h': '¡Se acabó el tiempo!', 'ext.q': '¿Ver un anuncio para jugar <strong>15 segundos más</strong>? (una vez por partida)', 'btn.extWatch': 'Ver anuncio y seguir', 'btn.extSkip': 'Ver resultados',
+      'ext.loading': 'Cargando anuncio…', 'ext.fail': 'No se pudo cargar el anuncio', 'msg.extended': '¡Prórroga! ¡15 segundos más!',
+      'res.extended': ' / Prórrogas {n}', 'share.ext': ' ({n} prórroga)',
+      'legal.privacy': 'Política de privacidad', 'url.privacy': 'https://techgym.jp/privacy-policy-en/', 'legal.adSettings': 'Configuración de anuncios',
+      'title.short': '¡Corre por Buñol y lanza tomates durante <strong>60 segundos</strong>!',
       'doc.title': 'La Tomatina',
       'title.kicker': 'Buñol, España — último miércoles de agosto',
       'title.name': '🍅 La Tomatina 🍅',
@@ -215,6 +233,7 @@
     document.documentElement.lang = lang;
     document.title = t('doc.title');
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.innerHTML = t(el.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-href]').forEach((el) => { el.setAttribute('href', t(el.dataset.i18nHref)); });
     document.querySelectorAll('[data-i18n-label]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nLabel)); });
     document.querySelectorAll('.langs button').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
   }

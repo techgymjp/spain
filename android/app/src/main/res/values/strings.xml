@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- ホーム画面に出る短い名前（日本語） -->
+    <string name="app_name">トマティーナ</string>
+    <string name="title_activity_main">トマティーナ</string>
+    <string name="package_name">jp.techgym.spain</string>
+    <string name="custom_url_scheme">jp.techgym.spain</string>
+    <!-- AdMob のアプリ ID。本番の ID が届くまでは Google 公式のテスト用アプリ ID -->
+    <string name="admob_app_id">ca-app-pub-3940256099942544~3347511713</string>
+</resources>

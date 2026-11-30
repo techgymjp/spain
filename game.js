@@ -1795,18 +1795,77 @@ function musicOff() { A.song.wanted = false; if (A.song.src) { try { A.song.src.
 
 // ================= フェーズ遷移 =================
 const $ = (id) => document.getElementById(id);
-const screens = ['title', 'rules', 'result'];
+const screens = ['title', 'rules', 'result', 'pause', 'extend'];
 function showScreen(id) { screens.forEach((s) => $(s).classList.toggle('hidden', s !== id)); }
-const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+// Android アプリ（Capacitor）で動いているか。Web 版では Capacitor がないので何もしない
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const plugin = (name) => (NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins[name] : null);
+const Ads = window.Ads;
+const isTouch = NATIVE || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const score = () => G.hits + G.received;
 
-function startRules() { initAudio(); phase = 'rules'; showScreen('rules'); musicOn(false); }
+function startRules() { initAudio(); phase = 'rules'; showScreen('rules'); musicOn(false); Ads.setBanner(true); }
+// トップ画面へ戻る
+function goTop() {
+  setPaused(false);
+  newWorld();
+  phase = 'title'; cam.z = 2; cam.eye = 2.2;
+  showScreen('title');
+  $('touch').classList.add('hidden'); $('pauseBtn').classList.add('hidden');
+  setCrowd(0.03); musicOn(false);
+  Ads.setBanner(true);
+}
+// ---- ポーズ（⏸ボタン・戻るボタン・別アプリに切り替えたとき） ----
+let PAUSED = false;
+function setPaused(on) {
+  if (on && !(inPlay() || phase === 'countdown')) return;
+  if (PAUSED === on) return;
+  PAUSED = on;
+  if (G) G.holding = false;
+  if (on) { showScreen('pause'); $('touch').classList.add('hidden'); $('pauseBtn').classList.add('hidden'); Ads.setBanner(true); if (A.ctx) A.ctx.suspend(); }
+  else if (G) { showScreen(null); $('touch').classList.toggle('hidden', !isTouch); $('pauseBtn').classList.remove('hidden'); Ads.setBanner(false); if (A.ctx) A.ctx.resume(); last = performance.now(); }
+}
+window.Sfx = { suspend: () => { if (A.ctx) A.ctx.suspend(); }, resume: () => { if (A.ctx && !PAUSED) A.ctx.resume(); } };
+// ---- 時間切れのあと、広告を見て15秒延長（1ゲーム1回。見るかどうかは遊ぶ人が選ぶ） ----
+const EXT_SEC = 15, EXT_WAIT = 6;
+let extTimer = null, extBusy = false;
+const canExtend = () => !G.extended && Ads.rewardAvailable;
+function showExtend() {
+  phase = 'extend'; extBusy = false;
+  $('btnExtWatch').disabled = false; $('btnExtWatch').textContent = tr('btn.extWatch'); $('extNote').textContent = '';
+  $('touch').classList.add('hidden'); $('pauseBtn').classList.add('hidden');
+  showScreen('extend');
+  const bar = $('extBar'); bar.style.transition = 'none'; bar.style.width = '100%';
+  requestAnimationFrame(() => { bar.style.transition = `width ${EXT_WAIT}s linear`; bar.style.width = '0%'; });
+  clearTimeout(extTimer);
+  extTimer = setTimeout(() => { if (phase === 'extend' && !extBusy) showResult(); }, EXT_WAIT * 1000);
+}
+async function watchExtend() {
+  if (phase !== 'extend' || extBusy) return;
+  extBusy = true; clearTimeout(extTimer);
+  $('btnExtWatch').disabled = true; $('btnExtWatch').textContent = tr('ext.loading');
+  const r = await Ads.showRewarded();
+  if (phase !== 'extend') return;
+  if (r === 'unavailable') { $('extNote').textContent = tr('ext.fail'); setTimeout(() => { if (phase === 'extend') showResult(); }, 2000); return; }
+  if (r !== 'rewarded') { showResult(); return; }
+  // 最後まで見たときだけ延長
+  G.extended = (G.extended || 0) + 1;
+  G.elapsed = BATTLE_DUR - EXT_SEC;
+  phase = 'battle';
+  showScreen(null);
+  $('touch').classList.toggle('hidden', !isTouch); $('pauseBtn').classList.remove('hidden');
+  Ads.setBanner(false);
+  addMsg(tr('msg.extended'), '#ffe14d', 2.4, true);
+  musicOn(true); setCrowd(0.09);
+}
 function startCountdown() {
   initAudio();
   newWorld();
   phase = 'countdown'; G.timer = 0;
   showScreen(null);
   $('touch').classList.toggle('hidden', !isTouch);
+  $('pauseBtn').classList.remove('hidden');
+  Ads.setBanner(false);
   stick.x = stick.y = stick.mag = 0; G.aim = { x: W / 2, y: H * 0.42 };
   setCrowd(0.05); musicOff();
   spawnTruck(62);
@@ -1826,8 +1885,10 @@ function startCease() {
 }
 function showResult() {
   phase = 'result';
+  clearTimeout(extTimer);
   G.holding = false;
-  $('touch').classList.add('hidden');
+  $('touch').classList.add('hidden'); $('pauseBtn').classList.add('hidden');
+  Ads.setBanner(true);
   setCrowd(0.03); musicOn(true);
   const sc = score();
   $('rHits').textContent = G.hits;
@@ -1835,7 +1896,8 @@ function showResult() {
   $('rTotal').textContent = sc;
   $('rRank').textContent = tr('res.rank', { r: rankOf(G.hits, G.received) });
   const acc = G.thrown ? Math.round((G.hits / G.thrown) * 100) : 0;
-  $('rDetail').textContent = tr('res.detail', { thrown: G.thrown, acc, picked: G.picked, dist: Math.round(G.dist), combo: G.maxCombo, fouls: G.fouls, truck: G.truckHits });
+  $('rDetail').textContent = tr('res.detail', { thrown: G.thrown, acc, picked: G.picked, dist: Math.round(G.dist), combo: G.maxCombo, fouls: G.fouls, truck: G.truckHits })
+    + (G.extended ? tr('res.extended', { n: G.extended }) : '');
   let best = null;
   try { best = JSON.parse(localStorage.getItem('tomatina-best3') || 'null'); } catch (e) { /* noop */ }
   if (!best || sc > best.score) {
@@ -1881,9 +1943,9 @@ window.addEventListener('keydown', (e) => {
   keys[k] = true;
   if (!first) return;
   if (k === 'm') toggleMute();
+  if (k === 'p' || k === 'escape') { if (PAUSED) setPaused(false); else setPaused(true); }
   if (k === 'enter') {
-    if (phase === 'title') startRules();
-    else if (phase === 'rules' || phase === 'result') startCountdown();
+    if (phase === 'title' || phase === 'rules' || phase === 'result') afterAd(startCountdown)();
   }
 });
 window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
@@ -1973,16 +2035,59 @@ function goFullscreen() {
     } catch (err) { /* noop */ }
   }
 }
-$('btnStart').addEventListener('click', () => { goFullscreen(); startRules(); });
-$('btnGo').addEventListener('click', () => { goFullscreen(); startCountdown(); });
-$('btnRetry').addEventListener('click', () => { goFullscreen(); startCountdown(); });
+// 全画面広告（アプリのみ）を出してから次へ進む：プレイ開始・トップへ戻る・再開・もう一度 のたびに毎回
+let adBusy = false;
+const afterAd = (fn) => async () => {
+  if (adBusy) return;
+  adBusy = true; initAudio(); goFullscreen();
+  Ads.setBanner(false);
+  await Ads.showInterstitial();
+  adBusy = false;
+  fn();
+};
+$('btnStart').addEventListener('click', afterAd(startCountdown));
+$('btnHow').addEventListener('click', () => startRules());
+$('btnGo').addEventListener('click', afterAd(startCountdown));
+$('btnRulesTop').addEventListener('click', afterAd(goTop));
+$('btnRetry').addEventListener('click', afterAd(startCountdown));
+$('btnResTop').addEventListener('click', afterAd(goTop));
+$('btnResume').addEventListener('click', afterAd(() => setPaused(false)));
+$('btnPauseTop').addEventListener('click', afterAd(goTop));
+$('pauseBtn').addEventListener('click', () => setPaused(true));
+$('btnExtWatch').addEventListener('click', watchExtend);
+$('btnExtSkip').addEventListener('click', () => { if (phase === 'extend' && !extBusy) showResult(); });
+// アプリが裏に回ったら一時停止して音を止める
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { setPaused(true); window.Sfx.suspend(); }
+  else window.Sfx.resume();
+});
+// Android の戻るボタン：プレイ中はポーズ、ポーズ中は再開、あそびかたはトップへ、トップと結果画面ではアプリを閉じる
+if (plugin('App')) {
+  plugin('App').addListener('backButton', () => {
+    if (adBusy) return;
+    if (phase === 'title' || phase === 'result') plugin('App').exitApp();
+    else if (phase === 'rules') afterAd(goTop)();
+    else if (phase === 'extend') { if (!extBusy) showResult(); }
+    else if (PAUSED) afterAd(() => setPaused(false))();
+    else setPaused(true);
+  });
+}
+// どのビルドが入っているか分かるよう、アプリ版はトップ画面にバージョンを出す
+if (window.APP_VERSION && window.APP_VERSION !== 'dev') $('buildInfo').textContent = window.APP_VERSION + ' ｜';
+// EU など同意が必要な地域では、トップ画面から広告の同意内容を変更できるようにする
+Ads.initDone.then(() => { if (Ads.privacyOptionsRequired) $('adPrivacy').classList.remove('hidden'); });
+$('adPrivacyLink').addEventListener('click', (e) => { e.preventDefault(); Ads.showPrivacyOptions(); });
+Ads.setBanner(true);   // トップ画面ではバナーを出す（アプリのみ。プレイ中は出さない）
 // ---- 結果のシェア ----
 const GAME_URL = 'https://techgym.jp/column/claude-code-game-tomatina/';   // シェアで紹介するページ
-const shareText = () => tr('share', { h: G.hits, r: G.received, s: score(), rank: rankOf(G.hits, G.received), url: '' }).trim();
+const shareText = () => (tr('share', { h: G.hits, r: G.received, s: score(), rank: rankOf(G.hits, G.received), url: '' }).trim() + (G.extended ? tr('share.ext', { n: G.extended }) : ''));
 function openShare(url) { window.open(url, '_blank', 'noopener,noreferrer,width=600,height=560'); }
 $('btnShareNative').addEventListener('click', async () => {
   const text = shareText();
-  if (navigator.share) {
+  const nativeShare = plugin('Share');
+  if (nativeShare) {
+    try { await nativeShare.share({ title: tr('doc.title'), text, url: GAME_URL, dialogTitle: tr('share.h') }); } catch (e) { /* キャンセル */ }
+  } else if (navigator.share) {
     try { await navigator.share({ title: tr('doc.title'), text, url: GAME_URL }); } catch (e) { /* キャンセル */ }
   } else openShare(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(GAME_URL)}&hashtags=LaTomatina`);
 });
@@ -2127,9 +2232,9 @@ function update(dt) {
     if (G.elapsed >= BATTLE_DUR) startCease();
   } else if (phase === 'cease') {
     G.timer += dt;
-    if (G.timer >= CEASE_DUR) showResult();
+    if (G.timer >= CEASE_DUR) { if (canExtend()) showExtend(); else showResult(); }
   }
-  if (inPlay() || phase === 'countdown') updatePlayer(dt);
+  if (inPlay() || phase === 'countdown' || phase === 'extend') updatePlayer(dt);
   else idleCamera(dt);
   updatePersons(dt);
   updateSpectators(dt);
@@ -2156,7 +2261,7 @@ function updatePlayer(dt) {
   mx = clamp(mx + stick.x, -1, 1); mz = clamp(mz - stick.y, -1, 1);
   const dash = stick.mag > 0.92 || keys.shift ? 1.3 : 1;
   if (G.stun > 0) { G.stun -= dt; mx = mz = 0; }
-  if (phase === 'countdown' || G.crouch > 0) mx = mz = 0;
+  if (phase === 'countdown' || phase === 'extend' || G.crouch > 0) mx = mz = 0;
   const vx = mx * 4.3 * dash;
   let vz = (mz > 0 ? 5.8 * mz : mz * 3.8) * dash;
   // 群衆をかき分ける
@@ -2593,7 +2698,7 @@ newWorld();
 {
   const btn = $('btnStart');
   let prog = 0;
-  const label = () => { btn.textContent = btn.disabled ? tr('loading', { p: Math.round(prog * 100) }) : tr('btn.start'); };
+  const label = () => { btn.textContent = btn.disabled ? tr('loading', { p: Math.round(prog * 100) }) : tr('btn.play'); };
   btn.disabled = true; label();
   window.I18N.onChange(() => { label(); updateBest(null); });
   const finish = () => { btn.disabled = false; label(); };
@@ -2609,13 +2714,10 @@ function loop(now) {
   last = now;
   let ts = 1;
   if (G && G.slowT > 0) { G.slowT -= dt; ts = 0.4; }
-  if (!TEST.paused) update(dt * ts);
+  if (!TEST.paused && !PAUSED) update(dt * ts);
   updateMusic();
   draw();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-// テスト用フック
-window.__tomatina = { get G() { return G; }, get phase() { return phase; }, cam, pl, startCountdown, renderer, scene, keys, TEST, THROW_T, get PLAYER_H() { return PLAYER_H; },
-  step(sec) { for (let t = 0; t < sec; t += 1 / 30) update(1 / 30); },
-  bench(n = 30) { const t0 = performance.now(); for (let i = 0; i < n; i++) { update(1 / 60); syncScene(); } return (performance.now() - t0) / n; } };
+window.__tomatina = { get G() { return G; }, get phase() { return phase; }, cam, pl, startCountdown, renderer, scene, keys, TEST, THROW_T, get PLAYER_H() { return PLAYER_H; }, step(sec) { for (let t = 0; t < sec; t += 1 / 30) update(1 / 30); }, bench(n = 30) { const t0 = performance.now(); for (let i = 0; i < n; i++) { update(1 / 60); syncScene(); } return (performance.now() - t0) / n; } }; // @web-only（スクリーンショット撮影・動作確認用。アプリ用のビルドでは取り除く）

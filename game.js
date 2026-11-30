@@ -1337,7 +1337,13 @@ const SYNTH = {
   cannon() { tone(80, 1.2, 1.0, 'sine', 25); noiseHit(1.4, 500, 1.0, 'lowpass', 0.5); noiseHit(0.15, 4000, 0.4, 'highpass'); },
   horn() { for (const w of [0, 0.45]) { tone(311, 0.35, 0.1, 'sawtooth', null, w); tone(392, 0.35, 0.1, 'sawtooth', null, w); } },
   foul() { tone(2600, 0.12, 0.12, 'square'); tone(2600, 0.3, 0.12, 'square', null, 0.16); },
-  pick() { noiseHit(0.1, 700, 0.3); tone(660, 0.08, 0.08, 'triangle'); tone(990, 0.1, 0.08, 'triangle', null, 0.06); },
+  pick() {
+    // トマトをつかむ「ぐしゅっ」：湿ったつぶれる音＋短いポップ
+    noiseSweep(0.12, 1800, 350, 0.35, 1.4, 0, 'lowpass');
+    noiseHit(0.05, 2600, 0.12, 'bandpass', 2, 0.01);
+    tone(210, 0.07, 0.22, 'sine', 110);
+    tone(760, 0.06, 0.07, 'triangle', 1100, 0.04);
+  },
   step() { noiseHit(0.06, 500, 0.07); },
   beep() { tone(880, 0.15, 0.15, 'square'); },
   bump() { tone(60, 0.5, 0.8, 'sine', 30); noiseHit(0.4, 300, 0.7); },
@@ -1370,15 +1376,16 @@ async function preloadSounds(onProgress) {
   renderOffline(SONG_STEPS * EIGHTH + 1.2, () => { for (let i = 0; i < SONG_STEPS; i++) playStep(i, i * EIGHTH + 0.02); }, true)
     .then((buf) => { SND.song = buf; if (A.song.wanted) musicOn(true); }, (e) => console.warn('music render failed', e));
 }
-function playBuf(name, vol = 1, out = null) {
+function playBuf(name, vol = 1, out = null, when = 0) {
   if (!A.ctx || !SND[name]) return null;
   const src = A.ctx.createBufferSource(); src.buffer = SND[name];
+  src.playbackRate.value = name === 'pick' ? rand(0.92, 1.1) : 1;
   const g = A.ctx.createGain(); g.gain.value = vol;
-  src.connect(g).connect(out || A.master); src.start();
+  src.connect(g).connect(out || A.master); src.start(A.ctx.currentTime + when);
   return src;
 }
 const sfx = {};
-for (const n of Object.keys(SFX_LIST)) sfx[n] = (v = 1) => playBuf(n, v);
+for (const n of Object.keys(SFX_LIST)) sfx[n] = (v = 1, when = 0) => playBuf(n, v, null, when);
 
 // ---- BGM：パソドブレ風ブラスバンド（オリジナル曲） ----
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -1849,7 +1856,7 @@ function updatePlayer(dt) {
       if (h && h.n > 0) {
         const got = Math.min(2, h.n, MAX_AMMO - G.ammo);
         h.n -= got; G.ammo += got; G.picked += got;
-        sfx.pick();
+        for (let i = 0; i < got; i++) sfx.pick(1, i * 0.17);   // 拾った個数だけ鳴らす
         const Q = toScreenSafe(pl.x, 2.0, pl.z); addFloat(Q.x, Q.y, tr('float.picked', { n: got }), '#9cff8a'); G.heapDirty = true;
       }
     }

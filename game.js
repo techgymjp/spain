@@ -2663,7 +2663,7 @@ function drawHUD() {
   // 弾数
   const ay = isTouch ? 84 : H - 62;
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 330, 48, 14); ctx.fill();
-  if (G.ammo > 0) { drawTomato(36, ay + 24, 13, 0.6); if (G.ammo > 1) drawTomato(62, ay + 24, 13, 0.6); else circle(62, ay + 24, 12, 'rgba(255,255,255,.15)'); text(tr('hud.ammo', { n: G.ammo }), 84, ay + 24, 16, '#fff', 'left', null); }
+  if (G.ammo > 0) { drawTomato(36, ay + 24, 13, 0.6); if (G.ammo > 1) drawTomato(62, ay + 24, 13, 0.6); else circle(62, ay + 24, 12, 'rgba(255,255,255,.15)'); text(tr(G.ammo === 1 ? 'hud.ammo1' : 'hud.ammo', { n: G.ammo }), 84, ay + 24, 16, '#fff', 'left', null); }
   else if (G.crouch > 0) { text(tr('hud.crouch'), 28, ay + 24, 16, '#9cff8a', 'left', null); }
   else { circle(42, ay + 24, 14, 'rgba(255,255,255,.15)'); text(tr('hud.empty'), 66, ay + 24, 16, '#ffe14d', 'left', null); }
   // 照準

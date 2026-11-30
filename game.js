@@ -351,6 +351,7 @@ function startCountdown() {
   phase = 'countdown'; G.timer = 0;
   showScreen(null);
   $('touch').classList.toggle('hidden', !isTouch);
+  stick.x = stick.y = 0; G.aim = { x: W / 2, y: H * 0.42 };
   setCrowd(0.05); musicOff();
   spawnTruck(62);
   cam.x = 2.4;
@@ -421,8 +422,10 @@ const TRIVIA = [
 
 // ================= 入力 =================
 const keys = {};
-const touchKeys = { up: false, down: false, left: false, right: false };
-let throwPointer = null;
+const stick = { x: 0, y: 0 };
+const AIM_SENS = 1.5;
+let throwPointer = null, aimPointer = null, aimLast = { x: 0, y: 0 };
+let stickPointer = null, stickOrigin = { x: 0, y: 0 }, firePointer = null;
 const inPlay = () => phase === 'battle' || phase === 'cease';
 
 window.addEventListener('keydown', (e) => {
@@ -448,6 +451,12 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
   initAudio();
   if (!inPlay()) return;
+  if (e.pointerType === 'touch') {
+    // スマホ：右側のスワイプで照準を動かす
+    aimPointer = e.pointerId; aimLast = { x: e.clientX, y: e.clientY };
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    return;
+  }
   G.aim = toLogical(e);
   throwPointer = e.pointerId;
   G.holding = true; G.fireT = 0;   // 押した瞬間に投げる（押しっぱなしで連投）
@@ -455,20 +464,63 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G) return;
+  if (e.pointerId === aimPointer) {
+    const r = canvas.getBoundingClientRect();
+    const k = (W / r.width) * AIM_SENS;
+    G.aim.x = clamp(G.aim.x + (e.clientX - aimLast.x) * k, 20, W - 20);
+    G.aim.y = clamp(G.aim.y + (e.clientY - aimLast.y) * k, 20, H - 20);
+    aimLast = { x: e.clientX, y: e.clientY };
+    return;
+  }
   if (e.pointerType === 'mouse' || e.pointerId === throwPointer) G.aim = toLogical(e);
 });
-const endPointer = (e) => { if (e.pointerId === throwPointer) { throwPointer = null; if (G) G.holding = false; } };
+const endPointer = (e) => {
+  if (e.pointerId === throwPointer) { throwPointer = null; if (G) G.holding = false; }
+  if (e.pointerId === aimPointer) aimPointer = null;
+};
 window.addEventListener('pointerup', endPointer);
 window.addEventListener('pointercancel', endPointer);
-document.querySelectorAll('#touch button').forEach((b) => {
-  const k = b.dataset.k;
-  const on = (e) => { e.preventDefault(); initAudio(); b.classList.add('on'); touchKeys[k] = true; };
-  const off = () => { b.classList.remove('on'); touchKeys[k] = false; };
-  b.addEventListener('pointerdown', on);
-  b.addEventListener('pointerup', off);
-  b.addEventListener('pointercancel', off);
-  b.addEventListener('pointerleave', off);
+
+// ---- スマホ：左側のバーチャルスティック ----
+const zone = $('stickZone'), base = $('stickBase'), knob = $('stickKnob');
+const STICK_R = 55;
+zone.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); initAudio();
+  stickPointer = e.pointerId; stickOrigin = { x: e.clientX, y: e.clientY };
+  base.style.left = e.clientX + 'px'; base.style.top = e.clientY + 'px';
+  base.classList.add('active'); knob.style.transform = 'translate(-50%,-50%)';
+  try { zone.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
 });
+zone.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== stickPointer) return;
+  let dx = e.clientX - stickOrigin.x, dy = e.clientY - stickOrigin.y;
+  const d = Math.hypot(dx, dy);
+  if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
+  stick.x = dx / STICK_R; stick.y = dy / STICK_R;
+  if (Math.hypot(stick.x, stick.y) < 0.15) stick.x = stick.y = 0;
+  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+});
+const stickEnd = (e) => {
+  if (e.pointerId !== stickPointer) return;
+  stickPointer = null; stick.x = stick.y = 0;
+  base.classList.remove('active'); knob.style.transform = 'translate(-50%,-50%)';
+};
+zone.addEventListener('pointerup', stickEnd);
+zone.addEventListener('pointercancel', stickEnd);
+// ---- スマホ：右下の投げるボタン ----
+const fireBtn = $('fireBtn');
+fireBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); initAudio();
+  firePointer = e.pointerId; fireBtn.classList.add('on');
+  if (G && inPlay()) { G.holding = true; G.fireT = 0; }
+  try { fireBtn.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+});
+const fireEnd = (e) => {
+  if (e.pointerId !== firePointer) return;
+  firePointer = null; fireBtn.classList.remove('on'); if (G) G.holding = false;
+};
+fireBtn.addEventListener('pointerup', fireEnd);
+fireBtn.addEventListener('pointercancel', fireEnd);
 $('btnStart').addEventListener('click', startRules);
 $('btnGo').addEventListener('click', startCountdown);
 $('btnRetry').addEventListener('click', startCountdown);
@@ -616,14 +668,15 @@ function idleCamera(dt) {
 }
 function updatePlayer(dt) {
   let mx = 0, mz = 0;
-  if (keys.a || keys.arrowleft || touchKeys.left) mx -= 1;
-  if (keys.d || keys.arrowright || touchKeys.right) mx += 1;
-  if (keys.w || keys.arrowup || touchKeys.up) mz += 1;
-  if (keys.s || keys.arrowdown || touchKeys.down) mz -= 1;
+  if (keys.a || keys.arrowleft) mx -= 1;
+  if (keys.d || keys.arrowright) mx += 1;
+  if (keys.w || keys.arrowup) mz += 1;
+  if (keys.s || keys.arrowdown) mz -= 1;
+  mx = clamp(mx + stick.x, -1, 1); mz = clamp(mz - stick.y, -1, 1);
   if (G.stun > 0) { G.stun -= dt; mx = mz = 0; }
   if (phase === 'countdown') mx = mz = 0;
   const vx = mx * 4.3;
-  let vz = mz > 0 ? 5.8 : mz < 0 ? -3.8 : 0;
+  let vz = mz > 0 ? 5.8 * mz : mz * 3.8;
   // 群衆をかき分ける
   for (const p of G.persons) {
     const rel = p.z - cam.z;
@@ -651,7 +704,7 @@ function updatePlayer(dt) {
       const got = Math.min(h.n, MAX_AMMO - G.ammo);
       G.ammo += got; G.picked += got;
       sfx.pick();
-      addFloat(180, H - 90, `+${got} トマト`, '#9cff8a');
+      addFloat(180, isTouch ? 150 : H - 90, `+${got} トマト`, '#9cff8a');
     }
   }
   G.heaps = G.heaps.filter((h) => !h.taken && h.z > cam.z - 5);
@@ -1422,12 +1475,13 @@ function drawHUD() {
   text(String(score()), W - 115, 56, 30, '#fff', 'center', null);
   if (G.combo > 1) text(`コンボ ×${G.combo}`, W - 195, 96, 20, '#ffe14d');
   // 弾数
-  ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, H - 62, 330, 48, 14); ctx.fill();
+  const ay = isTouch ? 84 : H - 62;
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 330, 48, 14); ctx.fill();
   for (let i = 0; i < MAX_AMMO; i++) {
-    const x = 34 + i * 20.5, y = H - 38;
+    const x = 34 + i * 20.5, y = ay + 24;
     if (i < G.ammo) drawTomato(x, y, 8, 0); else circle(x, y, 7, 'rgba(255,255,255,.18)');
   }
-  if (G.ammo === 0 && inPlay()) text('トマト切れ！ 道路のトマトの山（▼）に近づいて拾え！', 20, H - 82, 17, '#ffe14d', 'left');
+  if (G.ammo === 0 && inPlay()) text('トマト切れ！ 道路のトマトの山（▼）に近づいて拾え！', 20, isTouch ? ay + 66 : ay - 20, 17, '#ffe14d', 'left');
   // 照準
   if (inPlay()) {
     const tgt = pickTarget(G.aim.x, G.aim.y);
@@ -1461,7 +1515,7 @@ function drawHUD() {
     const c = Math.ceil(COUNTDOWN - G.timer);
     text('10:59 — 号砲を待て…', W / 2, H / 2 - 90, 28, '#fff');
     text(String(c), W / 2, H / 2, 110, '#ffe14d');
-    text('WASD / 矢印で走る ・ クリック / タップで投げる（押しっぱなしで連投）', W / 2, H / 2 + 90, 18, '#fff');
+    text(isTouch ? '左スティックで走る ・ 右側スワイプでねらう ・ 右下ボタンで投げる' : 'WASD / 矢印で走る ・ クリックで投げる（押しっぱなしで連投）', W / 2, H / 2 + 90, 18, '#fff');
     text('トマトは道路に落ちた山の近くを通ると自動で拾える！', W / 2, H / 2 + 120, 18, '#ffe14d');
   }
   if (phase === 'battle' && G.elapsed < 5) text('走ってトマトの山を拾い、投げまくれ！ 受けた数も得点！', W / 2, H - 110, 20, '#fff');

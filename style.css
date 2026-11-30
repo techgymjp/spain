@@ -66,20 +66,43 @@ kbd {
 .trivia { text-align: left; background: #fff; border-radius: 12px; padding: 12px 14px; }
 .trivia ul { margin: 0; padding-left: 1.2em; font-size: 13.5px; line-height: 1.6; }
 
-#touch {
-  position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 5;
+#touch { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+#stickZone {
+  position: absolute; left: 0; bottom: 0; width: 42%; height: 70%;
+  pointer-events: auto; touch-action: none;
 }
-#touch .dpad { position: relative; width: 168px; height: 168px; }
-#touch button {
-  position: absolute; width: 56px; height: 56px; border-radius: 14px;
-  font-family: var(--font); font-weight: 800; font-size: 20px; color: #fff;
-  background: rgba(0,0,0,.35); border: 2px solid rgba(255,255,255,.6); touch-action: none;
+#stickHint {
+  position: absolute; left: max(24px, env(safe-area-inset-left)); bottom: max(24px, env(safe-area-inset-bottom));
+  width: 110px; height: 110px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: 12px; font-weight: 800; color: rgba(255,255,255,.75); line-height: 1.3;
+  border: 2px dashed rgba(255,255,255,.45); background: rgba(0,0,0,.18);
 }
-#touch .up { left: 56px; top: 0; }
-#touch .down { left: 56px; bottom: 0; }
-#touch .left { left: 0; top: 56px; }
-#touch .right { right: 0; top: 56px; }
-#touch button.on { background: rgba(232,41,28,.7); }
+#stickBase {
+  position: fixed; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+  background: rgba(0,0,0,.25); border: 3px solid rgba(255,255,255,.7);
+  display: none; pointer-events: none;
+}
+#stickBase.active { display: block; }
+#stickZone:has(#stickBase.active) #stickHint { opacity: 0; }
+#stickKnob {
+  position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border-radius: 50%;
+  background: rgba(255,255,255,.85); box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  transform: translate(-50%,-50%);
+}
+#aimHint {
+  position: absolute; right: 18%; bottom: 16px; font-size: 12px; font-weight: 800;
+  color: rgba(255,255,255,.75); text-shadow: 0 1px 3px rgba(0,0,0,.8);
+}
+#fireBtn {
+  position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+  width: 96px; height: 96px; border-radius: 50%; pointer-events: auto; touch-action: none;
+  border: 4px solid #fff; background: rgba(232,41,28,.85); color: #fff;
+  font-family: var(--font); font-size: 34px; line-height: 1; box-shadow: 0 4px 0 var(--red-dark);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+#fireBtn span { font-size: 13px; font-weight: 800; margin-top: 2px; }
+#fireBtn.on { transform: scale(.93); background: rgba(180,20,10,.95); }
 
 #mute {
   position: fixed; top: 10px; right: 10px; z-index: 20;

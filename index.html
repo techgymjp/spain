@@ -32,12 +32,13 @@
     <ol class="rules">
       <li><b>走る</b> — 群衆があなたを狙ってトマトを投げてくる。<b>受けた数も得点</b>なので、あえて当たりに行くのもアリ！</li>
       <li><b>トマトを拾う</b> — トラックが道路にトマトをばらまいていく。<b>▼のついた山の近くを通るだけで自動で拾える</b>。拾わないと投げられない！</li>
-      <li><b>投げる</b> — ねらってクリック／タップ。トマトは<b>自動で潰して</b>投げる（祭りのルール）。押しっぱなしで連投。</li>
+      <li><b>投げる</b> — 照準をあわせて投げる。トマトは<b>自動で潰して</b>投げる（祭りのルール）。押しっぱなしで連投。</li>
       <li><b>トラックに注意</b> — ぶつかると2秒動けない。<b>2発目の号砲</b>のあとに投げると反則。</li>
     </ol>
     <table class="keys">
-      <tr><th>走る</th><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー（スマホは十字ボタン）</td></tr>
-      <tr><th>ねらって投げる</th><td>クリック / タップ（押しっぱなしで連投）</td></tr>
+      <tr><th>走る</th><td>PC：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー<br>スマホ：画面左側のスティック</td></tr>
+      <tr><th>ねらう</th><td>PC：マウス<br>スマホ：画面右側をスワイプ</td></tr>
+      <tr><th>投げる</th><td>PC：クリック<br>スマホ：右下の🍅ボタン（押しっぱなしで連投）</td></tr>
     </table>
     <p class="tip">🏆 合計 ＝ 当てた数 ＋ 受けた数。受けた数も得点！ 群衆の中に飛び込むか、走り回って当てまくるか？</p>
     <div class="buttons">
@@ -68,12 +69,12 @@
 </section>
 
 <div id="touch" class="hidden">
-  <div class="dpad">
-    <button data-k="up" class="up" aria-label="前へ">▲</button>
-    <button data-k="left" class="left" aria-label="左へ">◀</button>
-    <button data-k="right" class="right" aria-label="右へ">▶</button>
-    <button data-k="down" class="down" aria-label="後ろへ">▼</button>
+  <div id="stickZone" aria-label="移動スティック">
+    <div id="stickHint">ここを触って<br>移動</div>
+    <div id="stickBase"><div id="stickKnob"></div></div>
   </div>
+  <div id="aimHint">← スワイプでねらう →</div>
+  <button id="fireBtn" aria-label="投げる">🍅<span>投げる</span></button>
 </div>
 
 <button id="mute" aria-label="サウンド切替">🔊</button>

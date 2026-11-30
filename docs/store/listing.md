@@ -27,15 +27,16 @@
 ・2発目の号砲が鳴ったら投げるのをやめよう（投げると反則）
 
 ■ 見どころ
-・カーブと坂のあるブニョールの細い通りと、教会と噴水のある広場を3Dで再現
+・カーブと坂のあるブニョールの細い通りと、教会と噴水のある広場を3Dで再現。向きを変えて自由に走り回れる
 ・鉄のバルコニー、スペイン国旗とバレンシア州旗、トマトから建物を守るビニールシート
 ・命中すると頭上に花火、投げたトマトにはマトリックスのような軌跡
 ・パソドブレ風のブラスバンドのBGM
 ・結果画面では称号とトマティーナの豆知識。結果はシェアもできます
 
 ■ 操作（横画面）
-・画面左側をスワイプ：走る（いっぱいに倒すとダッシュ）
-・画面右側をスワイプ：ねらう
+・画面左側をスワイプ：走る（向いている方向が前。いっぱいに倒すとダッシュ）
+・画面右側を左右にスワイプ：向きを変える
+・画面右側を上下にスワイプ：ねらう
 ・右下のボタン：投げる
 
 日本語・英語・スペイン語に対応しています。
@@ -64,15 +65,16 @@ Now you can feel the excitement in a 3D tomato battle game.
 - Stop throwing when the second signal sounds (throwing after it is a foul)
 
 ■ Highlights
-- The narrow, winding, sloping streets of Buñol and a plaza with a church and a fountain, built in 3D
+- The narrow, winding, sloping streets of Buñol and a plaza with a church and a fountain, built in 3D. Turn and run anywhere you like
 - Iron balconies, Spanish and Valencian flags, and plastic sheets protecting the buildings
 - Fireworks above the people you hit, and a Matrix-style trail behind your tomatoes
 - Pasodoble-style brass band music
 - Earn a title and learn Tomatina trivia on the results screen, then share your score
 
 ■ Controls (landscape)
-- Swipe on the left side: run (push all the way to dash)
-- Swipe on the right side: aim
+- Swipe on the left side: run (relative to where you face; push all the way to dash)
+- Swipe sideways on the right side: turn
+- Swipe up/down on the right side: aim
 - Button at the bottom right: throw
 
 Available in Japanese, English and Spanish.

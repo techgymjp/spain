@@ -749,15 +749,43 @@ function setShirtColor(h, c) {
   }
 }
 const TOMATO_MAT = new THREE.MeshStandardMaterial({ color: 0xd8261a, roughness: 0.32 });
-const BLOT_MAT = new THREE.MeshStandardMaterial({ color: 0xb8180c, roughness: 0.3 });
+// 当たった跡：平たい飛び散り形の染み＋垂れる筋。数秒で垂れながら薄れて消え、シャツ全体の赤みとして残る
+const SPLAT_GEOS = Array.from({ length: 5 }, () => {
+  const sh = new THREE.Shape(), n = 14;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * TAU, r = i % 2 ? rand(0.45, 0.7) : rand(0.85, 1.3);
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) sh.moveTo(x, y); else sh.lineTo(x, y);
+  }
+  return new THREE.ShapeGeometry(sh);
+});
+const DRIP_GEO = new THREE.PlaneGeometry(0.22, 1).translate(0, -0.5, 0);
+const ACTIVE_BLOTS = [];
 function addBlot(h, back = false) {
-  if (h.blots.children.length > 8) h.blots.remove(h.blots.children[0]);
-  const m = new THREE.Mesh(GEO.sphLo, BLOT_MAT);
-  const a = rand(-0.6, 0.6);
-  const z = (back ? -1 : 1) * h.torsoZ * 0.98;
-  m.position.set(Math.sin(a) * 0.12, rand(0.12, 0.42), z);
-  m.scale.set(rand(0.03, 0.055), rand(0.03, 0.06), 0.012);
-  h.blots.add(m);
+  while (h.blots.children.length > 5) h.blots.remove(h.blots.children[0]);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xb01a0e, roughness: 0.22, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, side: THREE.DoubleSide });
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(choice(SPLAT_GEOS), mat));
+  const drips = [];
+  for (let k = 0; k < irand(1, 3); k++) { const d = new THREE.Mesh(DRIP_GEO, mat); d.position.set(rand(-0.5, 0.5), -0.3, 0); d.scale.set(rand(0.5, 1), 0.2, 1); g.add(d); drips.push({ d, len: rand(1.2, 2.6) }); }
+  const sc = rand(0.03, 0.05);
+  g.scale.set(sc, sc, sc);
+  const tW = h.torsoZ / 0.66, x = rand(-0.07, 0.07);
+  const z = h.torsoZ * Math.sqrt(Math.max(0, 1 - (x / tW) ** 2)) + 0.006;
+  g.position.set(x, rand(0.14, 0.42), back ? -z : z);
+  g.rotation.y = (back ? Math.PI : 0) + Math.asin(clamp(x / tW, -0.9, 0.9)) * (back ? -1 : 1);
+  h.blots.add(g);
+  ACTIVE_BLOTS.push({ g, mat, drips, age: 0, h });
+}
+function updateBlots(dt) {
+  for (const b of ACTIVE_BLOTS) {
+    b.age += dt;
+    for (const d of b.drips) d.d.scale.y = Math.min(d.len, 0.2 + b.age * 1.4);
+    b.g.position.y -= dt * 0.012;
+    b.mat.opacity = b.age < 1.2 ? 0.95 : Math.max(0, 0.95 - (b.age - 1.2) / 2.6);
+    if (b.mat.opacity <= 0) { b.g.parent && b.g.parent.remove(b.g); b.mat.dispose(); b.dead = true; }
+  }
+  for (let i = ACTIVE_BLOTS.length - 1; i >= 0; i--) if (ACTIVE_BLOTS[i].dead) ACTIVE_BLOTS.splice(i, 1);
 }
 // ポーズ：kind = stand / run / throw / cheer / crouch
 function poseHuman(h, kind, t, amt = 1, sub = 0) {
@@ -1029,7 +1057,7 @@ function newWorld() {
   cam.x = 0; cam.z = 0; cam.eye = 1.6;
   pl.x = 0; pl.z = 4;
   G.me = { kind: 'me', x: 0, z: 4, stain: 0, blots: [] };
-  PLAYER_H.blots.clear();
+  PLAYER_H.blots.clear(); for (const b of ACTIVE_BLOTS) b.dead = true; ACTIVE_BLOTS.length = 0;
   for (let i = 0; i < (COARSE ? 95 : 125); i++) G.persons.push(makePerson(rand(-WALK + 0.3, WALK - 0.3), rand(4.5, LEN - 4)));
   for (let i = 0; i < 24; i++) G.persons.push(makePerson(rand(-WALK, WALK), rand(LEN - 25, LEN - 3)));
   for (let i = 0; i < 300; i++) addDecal(rand(-WALK, WALK), rand(-5, LEN), rand(0.2, 0.6));
@@ -1064,7 +1092,7 @@ function personPose(p, h) {
 }
 function syncPerson(p, baseY, show, full = true) {
   if (!show || !full) { if (p.h) p.h.root.visible = false; if (show) midAdd(p, baseY); return; }
-  if (!p.h) { p.h = buildHuman(p.look); scene.add(p.h.root); for (let i = 0; i < p.blots.length; i++) addBlot(p.h); }
+  if (!p.h) { p.h = buildHuman(p.look); scene.add(p.h.root); }
   const h = p.h;
   h.root.visible = true;
   M(p.x, baseY, p.z, h.root.position);
@@ -1633,6 +1661,7 @@ function update(dt) {
   updateTrucks(dt);
   updateProjs(dt);
   updateEffects(dt);
+  updateBlots(dt);
 }
 function idleCamera(dt) {
   // タイトル画面ではゆっくり通りを進む

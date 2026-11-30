@@ -8,9 +8,10 @@ const STREET = 5;           // 通りの半幅(m) — ブニョールの細い�
 const WALK = STREET - 0.9;  // 歩道の内側
 const LEN = 240;            // 通りの長さ(m)
 const VIEW = 85;            // 描画距離
-const MAX_AMMO = 15;
+const MAX_AMMO = 1;          // トマトは1個しか持てない
 const FIRE_INTERVAL = 0.28; // 押しっぱなし連投の間隔
-const PICK_R = 1.4;         // 自動で拾う距離
+const PICK_R = 1.1;
+const CROUCH_TIME = 0.5;     // しゃがんで拾う時間         // 自動で拾う距離
 const COUNTDOWN = 3;
 const BATTLE_DUR = 60;
 const CEASE_DUR = 3.5;
@@ -342,13 +343,276 @@ const HAIRS = ['#2b1d14', '#3b2618', '#4a2f1d', '#8a5a2b', '#c9a066', '#1a1410',
 const SHORTS = ['#2b4c7e', '#1f2a3a', '#5f7d3a', '#3c3c3c', '#3a6ea5', '#7a2e2e', '#8a7a5a', '#25466b'].map(hex);
 const SHIRTS = ['#f7f5ef', '#f7f5ef', '#f7f5ef', '#ffffff', '#eef1f5', '#f2efe4', '#f7f5ef'].map(hex);
 const SHOES = ['#eeeeee', '#333333', '#5a6b7d', '#c0392b', '#d9d2c5'].map(hex);
-function makePerson(x, z) {
+// ================= 人物スプライト（高精細な体をあらかじめ描いてキャッシュ） =================
+const COARSE = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+const SPR_U = COARSE ? 84 : 104;
+const sprRGB = (a, k = 1) => `rgb(${clamp(a[0] * k, 0, 255) | 0},${clamp(a[1] * k, 0, 255) | 0},${clamp(a[2] * k, 0, 255) | 0})`;
+const sprRGBA = (a, al, k = 1) => `rgba(${clamp(a[0] * k, 0, 255) | 0},${clamp(a[1] * k, 0, 255) | 0},${clamp(a[2] * k, 0, 255) | 0},${al})`;
+// 筋肉のふくらみに沿った手足（円柱状の陰影つき）
+function sLimb(g, ax, ay, bx, by, ws, base, lightK = 1.1) {
+  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, n = ws.length - 1;
+  const Lp = [], Rp = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, x = ax + dx * t, y = ay + dy * t, w = ws[i] / 2; Lp.push([x + nx * w, y + ny * w]); Rp.push([x - nx * w, y - ny * w]); }
+  g.beginPath(); g.moveTo(Lp[0][0], Lp[0][1]);
+  for (let i = 1; i < n; i++) g.quadraticCurveTo(Lp[i][0], Lp[i][1], (Lp[i][0] + Lp[i + 1][0]) / 2, (Lp[i][1] + Lp[i + 1][1]) / 2);
+  g.lineTo(Lp[n][0], Lp[n][1]);
+  const th = Math.atan2(ny, nx);
+  g.arc(bx, by, ws[n] / 2, th, th - Math.PI, true);
+  for (let i = n - 1; i > 0; i--) g.quadraticCurveTo(Rp[i][0], Rp[i][1], (Rp[i][0] + Rp[i - 1][0]) / 2, (Rp[i][1] + Rp[i - 1][1]) / 2);
+  g.lineTo(Rp[0][0], Rp[0][1]);
+  g.arc(ax, ay, ws[0] / 2, th - Math.PI, th - 2 * Math.PI, true);
+  g.closePath();
+  const wm = Math.max(...ws) / 2, mx = (ax + bx) / 2, my = (ay + by) / 2;
+  let x1 = mx + nx * wm, y1 = my + ny * wm, x2 = mx - nx * wm, y2 = my - ny * wm;
+  if (x1 > x2) { [x1, x2] = [x2, x1]; [y1, y2] = [y2, y1]; }
+  const gr = g.createLinearGradient(x1, y1, x2, y2);
+  gr.addColorStop(0, sprRGB(base, 0.88)); gr.addColorStop(0.24, sprRGB(base, lightK)); gr.addColorStop(0.55, sprRGB(base, 0.97)); gr.addColorStop(1, sprRGB(base, 0.64));
+  g.fillStyle = gr; g.fill();
+}
+// 胴体の輪郭（スプライトと実行時の染みの両方で使う）
+function torsoPath(g, X, Y, lk, d = 0) {
+  const B = lk.build, f = lk.female;
+  const sw = (f ? 0.17 : 0.2) * B, ch = (f ? 0.165 : 0.188) * B, wa = (f ? 0.12 : 0.145) * B, hp = (f ? 0.168 : 0.155) * B;
+  const y = (v) => Y(v - d);
+  g.beginPath();
+  g.moveTo(X(-0.06), y(1.53));
+  g.quadraticCurveTo(X(-sw * 0.7), y(1.5), X(-sw), y(1.43));
+  g.quadraticCurveTo(X(-sw - 0.015), y(1.36), X(-ch), y(1.29));
+  g.quadraticCurveTo(X(-wa * 0.98), y(1.15), X(-wa), y(1.08));
+  g.quadraticCurveTo(X(-hp), y(1.02), X(-hp), y(0.96));
+  g.lineTo(X(hp), y(0.96));
+  g.quadraticCurveTo(X(hp), y(1.02), X(wa), y(1.08));
+  g.quadraticCurveTo(X(wa * 0.98), y(1.15), X(ch), y(1.29));
+  g.quadraticCurveTo(X(sw + 0.015), y(1.36), X(sw), y(1.43));
+  g.quadraticCurveTo(X(sw * 0.7), y(1.5), X(0.06), y(1.53));
+  g.closePath();
+}
+function poseOf(frame, lk) {
+  const B = lk.build, sw = (lk.female ? 0.17 : 0.2) * B;
+  const kind = frame.replace(/\d+$/, ''), idx = +(frame.match(/\d+$/) || [0])[0];
+  const runN = lk.runN || 4;
+  const legs = {}, arms = {};
+  for (const s of [-1, 1]) {
+    let fw = 0, bk = 0;
+    if (kind === 'run') { const q = Math.sin((idx / runN) * TAU + (s > 0 ? 0 : Math.PI)); fw = Math.max(0, q); bk = Math.max(0, -q); }
+    let hip = [s * 0.085 * B, 0.9], knee = [s * (0.095 * B + fw * 0.01), 0.5 + fw * 0.15 + bk * 0.02], ank = [s * 0.09, 0.08 + fw * 0.05 + bk * 0.3];
+    if (kind === 'crouch') { hip = [s * 0.1 * B, 0.5]; knee = [s * 0.21 * B, 0.47]; ank = [s * 0.13, 0.08]; }
+    legs[s] = { hip, knee, ank, bk };
+    let a1, a2;
+    if (kind === 'cheer') { a1 = idx ? 2.7 : 2.4; a2 = a1 + (idx ? 0.25 : 0.45); }
+    else if (kind === 'throw' && s === 1) { a1 = idx ? 2.15 : 2.8; a2 = idx ? 2.25 : 3.85; }
+    else if (kind === 'throw') { a1 = 0.5; a2 = 0.85; }
+    else if (kind === 'crouch') { a1 = s > 0 ? 0.28 : 0.55; a2 = s > 0 ? 0.12 : 1.0; }
+    else if (kind === 'run') { const swg = Math.sin((idx / runN) * TAU + (s > 0 ? Math.PI : 0)) * 0.5; a1 = 0.15 + swg * 0.7; a2 = 0.85 + Math.max(0, swg) * 1.3; }
+    else { a1 = 0.13 + idx * 0.05; a2 = 0.4 + idx * 0.08; }
+    const sh = [s * (sw - 0.025), 1.42];
+    const el = [sh[0] + Math.sin(a1) * s * 0.29, sh[1] - Math.cos(a1) * 0.29];
+    const hd = [el[0] + Math.sin(a2) * s * 0.26, el[1] - Math.cos(a2) * 0.26];
+    arms[s] = { sh, el, hd };
+  }
+  return { legs, arms, drop: kind === 'crouch' ? 0.42 : 0, sw };
+}
+function shoe(g, x, y, u, c, back, sole) {
+  const w = 0.088 * u, h = 0.062 * u;
+  if (sole) {
+    // 後ろに蹴り上げた足の靴底
+    g.fillStyle = sprRGB(c, 0.9); g.beginPath(); g.ellipse(x, y + h * 0.2, w * 0.5, h * 0.85, 0, 0, TAU); g.fill();
+    g.fillStyle = sprRGB([232, 230, 224]); g.beginPath(); g.ellipse(x, y + h * 0.35, w * 0.42, h * 0.72, 0, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(120,120,120,.6)'; g.lineWidth = Math.max(1, u * 0.004);
+    for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(x - w * 0.3, y + h * (0.35 + i * 0.2)); g.lineTo(x + w * 0.3, y + h * (0.35 + i * 0.2)); g.stroke(); }
+    return;
+  }
+  g.fillStyle = sprRGB([236, 236, 232]);
+  g.beginPath(); g.ellipse(x, y + h * 0.5, w * 0.58, h * 0.28, 0, 0, TAU); g.fill();
+  const gr = g.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+  gr.addColorStop(0, sprRGB(c, 1.08)); gr.addColorStop(0.5, sprRGB(c)); gr.addColorStop(1, sprRGB(c, 0.68));
+  g.fillStyle = gr; g.beginPath();
+  g.moveTo(x - w * 0.52, y + h * 0.5); g.quadraticCurveTo(x - w * 0.55, y - h * 0.35, x, y - h * 0.4); g.quadraticCurveTo(x + w * 0.55, y - h * 0.35, x + w * 0.52, y + h * 0.5); g.closePath(); g.fill();
+  if (back) {
+    g.fillStyle = sprRGB(c, 0.75); g.fillRect(x - w * 0.12, y - h * 0.45, w * 0.24, h * 0.35);
+  } else {
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(x, y + h * 0.28, w * 0.3, h * 0.16, 0, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = Math.max(1, u * 0.006);
+    for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(x - w * 0.14, y - h * 0.2 + i * h * 0.17); g.lineTo(x + w * 0.14, y - h * 0.2 + i * h * 0.17); g.stroke(); }
+  }
+}
+function hand(g, ex, ey, hx, hy, u, skin) {
+  const a = Math.atan2(hy - ey, hx - ex);
+  const cx = hx + Math.cos(a) * 0.03 * u, cy = hy + Math.sin(a) * 0.03 * u;
+  g.fillStyle = sprRGB(skin, 0.95); g.beginPath(); g.ellipse(cx, cy, 0.052 * u, 0.036 * u, a, 0, TAU); g.fill();
+  g.fillStyle = sprRGB(skin, 0.85); g.beginPath(); g.ellipse(cx + Math.cos(a) * 0.035 * u, cy + Math.sin(a) * 0.035 * u, 0.03 * u, 0.032 * u, a, 0, TAU); g.fill();
+  g.fillStyle = sprRGB(skin, 1.05); g.beginPath(); g.ellipse(cx - Math.sin(a) * 0.028 * u, cy + Math.cos(a) * 0.028 * u, 0.022 * u, 0.012 * u, a + 0.6, 0, TAU); g.fill();
+}
+function paintBody(g, lk, frame, u, cx, fy, back) {
+  const X = (x) => cx + x * u, Y = (y) => fy - y * u;
+  const ps = poseOf(frame, lk), B = lk.build, d = ps.drop, sB = Math.sqrt(B);
+  const skin = lk.skin;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // ---- 脚（後ろに蹴った脚から描く） ----
+  const order = [-1, 1].sort((a, b) => ps.legs[b].bk - ps.legs[a].bk);
+  for (const s of order) {
+    const L = ps.legs[s];
+    const kick = L.bk > 0.3;
+    if (kick && !back) shoe(g, X(L.ank[0]), Y(L.ank[1]), u, lk.shoes, false, false);
+    sLimb(g, X(L.hip[0]), Y(L.hip[1]), X(L.knee[0]), Y(L.knee[1]), [0.165, 0.16, 0.148, 0.128, 0.106].map((w) => w * u * sB), skin);
+    sLimb(g, X(L.knee[0]), Y(L.knee[1]), X(L.ank[0]), Y(L.ank[1]), (back ? [0.104, 0.128, 0.118, 0.086, 0.062] : [0.102, 0.112, 0.1, 0.076, 0.058]).map((w) => w * u * sB), skin);
+    if (!back) {
+      g.fillStyle = sprRGBA([255, 235, 220], 0.25); g.beginPath(); g.ellipse(X(L.knee[0]) - 0.01 * u, Y(L.knee[1]) + 0.005 * u, 0.035 * u, 0.028 * u, 0, 0, TAU); g.fill();
+      g.fillStyle = sprRGBA([150, 80, 70], 0.12); g.beginPath(); g.ellipse(X(L.knee[0]), Y(L.knee[1]) + 0.03 * u, 0.04 * u, 0.015 * u, 0, 0, TAU); g.fill();
+    }
+    if (lk.socks) sLimb(g, X(L.ank[0]), Y(L.ank[1] + 0.06), X(L.ank[0]), Y(L.ank[1] + 0.005), [0.066 * u, 0.064 * u, 0.062 * u], [240, 240, 236]);
+    if (back) shoe(g, X(L.ank[0]), Y(L.ank[1]), u, lk.shoes, true, kick);
+    else if (!kick) shoe(g, X(L.ank[0]), Y(L.ank[1]), u, lk.shoes, false, false);
+  }
+  // ---- ショートパンツ ----
+  const wa = (lk.female ? 0.122 : 0.15) * B, hp = (lk.female ? 0.172 : 0.162) * B;
+  const hemT = lk.female ? 0.22 : 0.42;
+  const hem = {};
+  for (const s of [-1, 1]) {
+    const L = ps.legs[s];
+    const c = [lerp(L.hip[0], L.knee[0], hemT), lerp(L.hip[1], L.knee[1], hemT)];
+    const tw = 0.165 * sB * 0.5 + 0.012;
+    hem[s] = { o: [c[0] + s * tw, c[1]], i: [c[0] - s * tw, c[1] - 0.01] };
+  }
+  const shortsPath = () => {
+    g.beginPath();
+    g.moveTo(X(-wa), Y(1.06 - d));
+    g.quadraticCurveTo(X(-hp - 0.01), Y(1.0 - d), X(hem[-1].o[0]), Y(hem[-1].o[1]));
+    g.lineTo(X(hem[-1].i[0]), Y(hem[-1].i[1]));
+    g.quadraticCurveTo(X(0), Y(ps.legs[1].hip[1] - 0.03), X(hem[1].i[0]), Y(hem[1].i[1]));
+    g.lineTo(X(hem[1].o[0]), Y(hem[1].o[1]));
+    g.quadraticCurveTo(X(hp + 0.01), Y(1.0 - d), X(wa), Y(1.06 - d));
+    g.closePath();
+  };
+  shortsPath();
+  let gr = g.createLinearGradient(X(-hp), 0, X(hp), 0);
+  gr.addColorStop(0, sprRGB(lk.shorts, 0.95)); gr.addColorStop(0.3, sprRGB(lk.shorts, 1.12)); gr.addColorStop(0.65, sprRGB(lk.shorts)); gr.addColorStop(1, sprRGB(lk.shorts, 0.66));
+  g.fillStyle = gr; g.fill();
+  g.save(); shortsPath(); g.clip();
+  g.fillStyle = sprRGB(lk.shorts, 0.72); g.fillRect(X(-hp - 0.05), Y(1.07 - d), (hp + 0.05) * 2 * u, 0.045 * u);
+  g.strokeStyle = sprRGBA(lk.shorts, 0.9, 0.6); g.lineWidth = Math.max(1, 0.006 * u);
+  g.beginPath(); g.moveTo(X(0), Y(1.02 - d)); g.lineTo(X(0), Y(ps.legs[1].hip[1] - 0.04)); g.stroke();
+  if (back) { for (const s of [-1, 1]) { g.strokeRect(X(s > 0 ? 0.035 : -0.135), Y(1.0 - d), 0.1 * u, 0.1 * u); } }
+  else {
+    g.strokeStyle = sprRGBA([240, 240, 235], 0.9); g.lineWidth = Math.max(1, 0.006 * u);
+    g.beginPath(); g.moveTo(X(-0.02), Y(1.04 - d)); g.lineTo(X(-0.035), Y(0.97 - d)); g.moveTo(X(0.02), Y(1.04 - d)); g.lineTo(X(0.03), Y(0.96 - d)); g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = Math.max(1, 0.008 * u);
+    for (const s of [-1, 1]) { g.beginPath(); g.moveTo(X(s * 0.03), Y(0.88 - d * 0.5)); g.quadraticCurveTo(X(s * 0.08), Y(0.82 - d * 0.5), X(s * 0.06), Y(0.76 - d * 0.5)); g.stroke(); }
+  }
+  if (lk.stripe) { g.fillStyle = 'rgba(245,245,240,.9)'; for (const s of [-1, 1]) g.fillRect(X(s * (hp - 0.005)) - 0.012 * u, Y(1.0 - d), 0.024 * u, 0.4 * u); }
+  g.restore();
+  // ---- 胴体 ----
+  const shirt = lk.top === 'none' ? skin : mixArr(lk.shirt, skin, 0.08);   // 濡れて少し肌が透ける
+  const sw = ps.sw;
+  if (lk.top === 'tank' || lk.top === 'none') {
+    torsoPath(g, X, Y, lk, d);
+    gr = g.createLinearGradient(X(-sw), 0, X(sw), 0);
+    gr.addColorStop(0, sprRGB(skin, 0.9)); gr.addColorStop(0.28, sprRGB(skin, 1.08)); gr.addColorStop(0.62, sprRGB(skin, 0.96)); gr.addColorStop(1, sprRGB(skin, 0.68));
+    g.fillStyle = gr; g.fill();
+  }
+  const tankPath = () => {
+    g.beginPath();
+    const y = (v) => Y(v - d);
+    g.moveTo(X(-0.13 * B), y(1.47)); g.lineTo(X(-0.085 * B), y(1.47));
+    g.quadraticCurveTo(X(0), y(back ? 1.42 : 1.34), X(0.085 * B), y(1.47)); g.lineTo(X(0.13 * B), y(1.47));
+    g.quadraticCurveTo(X(sw - 0.05), y(1.38), X(sw - 0.045), y(1.27));
+    g.quadraticCurveTo(X(0.145 * B), y(1.12), X(0.158 * B), y(0.96)); g.lineTo(X(-0.158 * B), y(0.96));
+    g.quadraticCurveTo(X(-0.145 * B), y(1.12), X(-sw + 0.045), y(1.27));
+    g.quadraticCurveTo(X(-sw + 0.05), y(1.38), X(-0.13 * B), y(1.47));
+    g.closePath();
+  };
+  if (lk.top !== 'none') {
+    const path = lk.top === 'tank' ? tankPath : () => torsoPath(g, X, Y, lk, d);
+    path();
+    gr = g.createLinearGradient(X(-sw), 0, X(sw), 0);
+    gr.addColorStop(0, sprRGB(shirt, 0.92)); gr.addColorStop(0.27, sprRGB(shirt, 1.05)); gr.addColorStop(0.62, sprRGB(shirt, 0.95)); gr.addColorStop(1, sprRGB(shirt, 0.7));
+    g.fillStyle = gr; g.fill();
+  }
+  // 胴体の陰影・しわ
+  g.save(); torsoPath(g, X, Y, lk, d); g.clip();
+  gr = g.createLinearGradient(0, Y(1.5 - d), 0, Y(0.96 - d));
+  gr.addColorStop(0, 'rgba(0,0,0,0.06)'); gr.addColorStop(0.15, 'rgba(0,0,0,0)'); gr.addColorStop(0.8, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.2)');
+  g.fillStyle = gr; g.fillRect(X(-0.4), Y(1.6 - d), 0.8 * u, 0.7 * u);
+  if (lk.top === 'none') {
+    for (const s of [-1, 1]) {
+      const r = g.createRadialGradient(X(s * 0.08 * B), Y(1.27 - d), 0, X(s * 0.08 * B), Y(1.27 - d), 0.1 * u);
+      r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(0.75, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,0.16)');
+      g.fillStyle = r; g.beginPath(); g.ellipse(X(s * 0.08 * B), Y(1.31 - d), 0.1 * u, 0.07 * u, 0, 0, Math.PI); g.fill();
+      g.fillStyle = sprRGB(skin, 0.6); g.beginPath(); g.arc(X(s * 0.085 * B), Y(1.31 - d), 0.008 * u, 0, TAU); g.fill();
+    }
+    if (!back) {
+      g.strokeStyle = sprRGBA(skin, 0.6, 0.78); g.lineWidth = Math.max(1, 0.007 * u);
+      g.beginPath(); g.moveTo(X(0), Y(1.22 - d)); g.lineTo(X(0), Y(1.02 - d));
+      for (const yy of [1.17, 1.11, 1.05]) { g.moveTo(X(-0.05), Y(yy - d)); g.quadraticCurveTo(X(0), Y(yy - d + 0.01), X(0.05), Y(yy - d)); }
+      g.stroke();
+      g.fillStyle = sprRGB(skin, 0.65); g.beginPath(); g.ellipse(X(0), Y(1.03 - d), 0.008 * u, 0.012 * u, 0, 0, TAU); g.fill();
+    } else {
+      g.strokeStyle = sprRGBA(skin, 0.5, 0.72); g.lineWidth = Math.max(1, 0.01 * u);
+      g.beginPath(); g.moveTo(X(0), Y(1.45 - d)); g.lineTo(X(0), Y(1.0 - d)); g.stroke();
+    }
+  } else {
+    g.lineWidth = Math.max(1, 0.009 * u);
+    const folds = back
+      ? [[-0.13, 1.36, -0.06, 1.27, -0.02, 1.31], [0.13, 1.36, 0.06, 1.27, 0.02, 1.31], [-0.12, 1.12, 0, 1.06, 0.13, 1.1], [0.0, 1.42, 0.01, 1.25, 0.0, 1.08]]
+      : [[-0.13, 1.27, -0.02, 1.2, 0.1, 1.14], [-0.1, 1.1, 0, 1.05, 0.12, 1.02], [0.06, 1.38, 0.1, 1.3, 0.07, 1.22], [-0.12, 1.02, -0.06, 1.0, -0.02, 1.03]];
+    for (const f of folds) {
+      g.strokeStyle = 'rgba(0,0,0,0.12)';
+      g.beginPath(); g.moveTo(X(f[0] * B), Y(f[1] - d)); g.quadraticCurveTo(X(f[2] * B), Y(f[3] - d), X(f[4] * B), Y(f[5] - d)); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.22)';
+      g.beginPath(); g.moveTo(X(f[0] * B), Y(f[1] - d + 0.012)); g.quadraticCurveTo(X(f[2] * B), Y(f[3] - d + 0.012), X(f[4] * B), Y(f[5] - d + 0.012)); g.stroke();
+    }
+    if (lk.female && !back) {
+      for (const s of [-1, 1]) { const r = g.createRadialGradient(X(s * 0.065), Y(1.29 - d), 0, X(s * 0.065), Y(1.29 - d), 0.075 * u); r.addColorStop(0, 'rgba(255,255,255,0.14)'); r.addColorStop(1, 'rgba(0,0,0,0.0)'); g.fillStyle = r; g.fillRect(X(s * 0.065) - 0.08 * u, Y(1.29 - d) - 0.08 * u, 0.16 * u, 0.16 * u); }
+      g.strokeStyle = 'rgba(0,0,0,0.12)'; g.beginPath(); g.moveTo(X(-0.12), Y(1.22 - d)); g.quadraticCurveTo(X(0), Y(1.19 - d), X(0.12), Y(1.22 - d)); g.stroke();
+    }
+    if (lk.top === 'tee' && !back) {
+      g.fillStyle = sprRGB(skin, 0.85); g.beginPath(); g.ellipse(X(0), Y(1.5 - d), 0.062 * u * sB, 0.04 * u, 0, 0, Math.PI); g.fill();
+      g.strokeStyle = sprRGB(shirt, 0.8); g.lineWidth = Math.max(1, 0.012 * u);
+      g.beginPath(); g.ellipse(X(0), Y(1.5 - d), 0.064 * u * sB, 0.042 * u, 0, 0.1, Math.PI - 0.1); g.stroke();
+    }
+  }
+  g.restore();
+  // ---- 腕 ----
+  const hands = {};
+  for (const s of [-1, 1]) {
+    const A = ps.arms[s];
+    const sh = [A.sh[0], A.sh[1] - d], el = [A.el[0], A.el[1] - d], hd = [A.hd[0], A.hd[1] - d];
+    sLimb(g, X(sh[0]), Y(sh[1]), X(el[0]), Y(el[1]), [0.108, 0.104, 0.09, 0.076].map((w) => w * u * sB), skin);
+    sLimb(g, X(el[0]), Y(el[1]), X(hd[0]), Y(hd[1]), [0.078, 0.074, 0.062, 0.05].map((w) => w * u * sB), skin);
+    hand(g, X(el[0]), Y(el[1]), X(hd[0]), Y(hd[1]), u, skin);
+    if (lk.top === 'tee') {
+      const m = [lerp(sh[0], el[0], 0.45), lerp(sh[1], el[1], 0.45)];
+      sLimb(g, X(sh[0]), Y(sh[1]), X(m[0]), Y(m[1]), [0.15, 0.142, 0.132].map((w) => w * u * sB), shirt, 1.04);
+      g.strokeStyle = sprRGB(shirt, 0.72); g.lineWidth = Math.max(1, 0.008 * u);
+      const dx = el[0] - sh[0], dy = el[1] - sh[1], L = Math.hypot(dx, dy), nx = -dy / L, ny = dx / L;
+      g.beginPath(); g.moveTo(X(m[0] + nx * 0.065), Y(m[1] + ny * 0.065)); g.lineTo(X(m[0] - nx * 0.065), Y(m[1] - ny * 0.065)); g.stroke();
+    }
+    hands[s] = hd;
+  }
+  // ---- 首 ----
+  sLimb(g, X(0), Y(1.45 - d), X(0), Y(1.6 - d), [0.092, 0.086, 0.08].map((w) => w * u * sB), skin);
+  if (!back) { g.fillStyle = 'rgba(0,0,0,0.14)'; g.beginPath(); g.ellipse(X(0), Y(1.585 - d), 0.045 * u, 0.018 * u, 0, 0, TAU); g.fill(); }
+  return hands;
+}
+function getSprite(lk, frame) {
+  let spr = lk.cache[frame];
+  if (spr) return spr;
+  const u = lk.u;
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil(1.5 * u); cv.height = Math.ceil(2.35 * u);
+  const g = cv.getContext('2d');
+  const cx = cv.width / 2, fy = cv.height - 0.05 * u;
+  const hands = paintBody(g, lk, frame, u, cx, fy, !!lk.back);
+  spr = { cv, cx, fy, u, hands, drop: poseOf(frame, lk).drop };
+  lk.cache[frame] = spr;
+  return spr;
+}
+// 見た目のバリエーション（同じ見た目の人は体のスプライトを共有）
+const LOOK_FIELDS = ['female', 'skin', 'hair', 'hairStyle', 'top', 'shirt', 'shorts', 'shoes', 'goggles', 'gog', 'head', 'headC', 'beard', 'build', 'socks', 'stripe', 'eye', 'lip'];
+function makeLook() {
   const female = Math.random() < 0.4;
   return {
-    kind: 'person', x, z, homeX: x, homeZ: z, female, hgt: female ? rand(0.9, 0.99) : rand(0.97, 1.07),
-    bob: rand(0, 6), bobSp: rand(4, 7), stain: rand(0, 0.12), blots: [], moving: false,
-    throwT: rand(1, 6), throwAnim: 0, hitT: 0, wanderT: rand(1, 4), revenge: false,
-    skin: choice(SKINS), hair: choice(HAIRS),
+    female, skin: choice(SKINS), hair: choice(HAIRS),
     hairStyle: female ? choice(['long', 'pony', 'bob', 'bun', 'long']) : choice(['short', 'short', 'buzz', 'curly', 'bald', 'short']),
     top: female ? choice(['tee', 'tank', 'tee']) : choice(['tee', 'tee', 'tank', 'none']),
     shirt: choice(SHIRTS), shorts: choice(SHORTS), shoes: choice(SHOES),
@@ -358,13 +622,32 @@ function makePerson(x, z) {
     build: female ? rand(0.9, 1.08) : rand(0.92, 1.22), socks: Math.random() < 0.45, stripe: Math.random() < 0.3,
     eye: choice([hex('#5a3b22'), hex('#3b2a1a'), hex('#4f6b3a'), hex('#3d6a8f'), hex('#6b4a2a')]),
     lip: female ? choice([hex('#c4605a'), hex('#b04a4a'), hex('#c77a6a')]) : mixArr(choice(SKINS), hex('#a05050'), 0.4),
+    u: SPR_U, cache: {},
   };
+}
+const LOOKS = Array.from({ length: COARSE ? 22 : 32 }, makeLook);
+const PLAYER_LOOK = { female: false, skin: hex('#e8b996'), hair: hex('#3b2618'), top: 'tee', shirt: hex('#f7f5ef'), shorts: hex('#25466b'), shoes: hex('#d9d2c5'),
+  build: 1.05, socks: true, stripe: true, u: COARSE ? 110 : 130, runN: 8, back: true, cache: {} };
+const PERSON_FRAMES = ['stand0', 'stand1', 'run0', 'run1', 'run2', 'run3', 'throw0', 'throw1', 'cheer0', 'cheer1', 'crouch0'];
+const bakeQueue = [];
+for (const f of ['stand0', 'run0', 'run1', 'run2', 'run3', 'run4', 'run5', 'run6', 'run7', 'throw0', 'throw1', 'crouch0']) bakeQueue.push([PLAYER_LOOK, f]);
+for (const f of PERSON_FRAMES) for (const lk of LOOKS) bakeQueue.push([lk, f]);
+function bakeSome(n) { for (let i = 0; i < n && bakeQueue.length; i++) { const [lk, f] = bakeQueue.shift(); getSprite(lk, f); } }
+function makePerson(x, z) {
+  const lk = choice(LOOKS);
+  const p = {
+    kind: 'person', x, z, homeX: x, homeZ: z, hgt: lk.female ? rand(0.9, 0.99) : rand(0.97, 1.07),
+    bob: rand(0, 6), bobSp: rand(4, 7), stain: rand(0, 0.12), blots: [], moving: false,
+    throwT: rand(1, 6), throwAnim: 0, crouchT: 0, pending: null, hitT: 0, wanderT: rand(1, 4), revenge: false, look: lk,
+  };
+  for (const f of LOOK_FIELDS) p[f] = lk[f];
+  return p;
 }
 function newWorld() {
   genCity();
   G = {
     t: 0, elapsed: 0, timer: 0, hits: 0, received: 0, thrown: 0, fouls: 0, combo: 0, maxCombo: 0, comboT: 0,
-    ammo: 0, holding: false, fireT: 0, throwAnim: 0, aim: { x: W / 2, y: H / 2 }, stun: 0, truckHits: 0, picked: 0, dist: 0,
+    ammo: 0, crouch: 0, crouchGot: false, crouchHeap: null, holding: false, fireT: 0, throwAnim: 0, aim: { x: W / 2, y: H / 2 }, stun: 0, truckHits: 0, picked: 0, dist: 0,
     vel: { x: 0, z: 0 }, runPhase: 0, noAmmoT: 0,
     persons: [], projs: [], decals: [], wallDecals: [], heaps: [], fx: [], drops: [], floats: [], particles: [],
     trucks: [], truckPlan: [9, 20, 31, 42, 52], level: 0.1, msgs: [], shake: 0, flash: 0, hurt: 0, lastCount: -1,
@@ -375,7 +658,7 @@ function newWorld() {
   for (let i = 0; i < 125; i++) G.persons.push(makePerson(rand(-WALK + 0.3, WALK - 0.3), rand(4.5, LEN - 4)));
   for (let i = 0; i < 30; i++) G.persons.push(makePerson(rand(-WALK, WALK), rand(LEN - 25, LEN - 3)));
   for (let i = 0; i < 260; i++) addDecal(rand(-WALK, WALK), rand(-5, LEN), rand(0.2, 0.6));
-  for (let i = 0; i < 5; i++) addHeap(rand(-3.2, 3.2), rand(5, 30), irand(2, 4));
+  for (let i = 0; i < 7; i++) addHeap(rand(-3.2, 3.2), rand(6, 34), irand(4, 9));
   // 遠景の群衆（約2万人が集まる祭りの密度を表現）
   G.crowd = [];
   for (let i = 0; i < 480; i++) {
@@ -394,7 +677,7 @@ function addWallDecal(side, y, z, r) {
 }
 function addHeap(x, z, n) {
   const pts = [];
-  for (let i = 0; i < n * 3 + 3; i++) {
+  for (let i = 0; i < n * 2 + 2; i++) {
     const a = rand(0, TAU), r = Math.sqrt(Math.random()) * 0.42;
     pts.push({ dx: Math.cos(a) * r, dz: Math.sin(a) * r * 0.7, dy: (0.42 - r) * 0.45 + rand(0, 0.05) });
   }
@@ -648,7 +931,7 @@ function rayWorld(sx, sy) {
 function doThrow() {
   if (G.stun > 0) return;
   if (G.ammo <= 0) {
-    if (G.noAmmoT <= 0) { addMsg('トマトがない！ 道路のトマトの山に近づいて拾え！', '#fff', 1.6); G.noAmmoT = 1.2; }
+    if (G.noAmmoT <= 0) { addMsg('トマトがない！ トマトの山に近づくとしゃがんで拾える', '#fff', 1.6); G.noAmmoT = 1.2; }
     return;
   }
   G.ammo--; G.thrown++;
@@ -766,7 +1049,7 @@ function updatePlayer(dt) {
   mx = clamp(mx + stick.x, -1, 1); mz = clamp(mz - stick.y, -1, 1);
   const dash = stick.mag > 0.92 || keys.shift ? 1.3 : 1;
   if (G.stun > 0) { G.stun -= dt; mx = mz = 0; }
-  if (phase === 'countdown') mx = mz = 0;
+  if (phase === 'countdown' || G.crouch > 0) mx = mz = 0;
   const vx = mx * 4.3 * dash;
   let vz = (mz > 0 ? 5.8 * mz : mz * 3.8) * dash;
   // 群衆をかき分ける
@@ -793,22 +1076,31 @@ function updatePlayer(dt) {
   G.runPhase += dt * speed * 2.1;
   if (speed > 1 && Math.sign(Math.sin(G.runPhase)) !== Math.sign(prev)) sfx.step();
   followCam();
-  // 近くを通ったトマトの山を自動で拾う
-  for (const h of G.heaps) {
-    if (h.taken || G.ammo >= MAX_AMMO) continue;
-    if (Math.hypot(h.x - pl.x, h.z - (pl.z + 0.3)) < PICK_R) {
-      h.taken = true;
-      const got = Math.min(h.n, MAX_AMMO - G.ammo);
-      G.ammo += got; G.picked += got;
-      sfx.pick();
-      { const Q = proj(pl.x, 2.1, pl.z); addFloat(Q.x, Q.y, `+${got} トマト`, '#9cff8a'); }
+  // トマトの山に近づくと、しゃがんで1個だけ拾う
+  if (G.crouch > 0) {
+    G.crouch -= dt;
+    const h = G.crouchHeap;
+    if (!G.crouchGot && G.crouch < CROUCH_TIME * 0.45) {
+      G.crouchGot = true;
+      if (h && h.n > 0) {
+        h.n--; G.ammo = 1; G.picked++;
+        sfx.pick();
+        const Q = proj(pl.x, 2.0, pl.z); addFloat(Q.x, Q.y, '拾った！', '#9cff8a');
+      }
+    }
+  } else if (G.ammo < MAX_AMMO && G.stun <= 0 && inPlay()) {
+    for (const h of G.heaps) {
+      if (h.n > 0 && Math.hypot(h.x - pl.x, h.z - (pl.z + 0.3)) < PICK_R) {
+        G.crouch = CROUCH_TIME; G.crouchGot = false; G.crouchHeap = h; G.holding = G.holding && true;
+        break;
+      }
     }
   }
-  G.heaps = G.heaps.filter((h) => !h.taken && h.z > cam.z - 2);
+  G.heaps = G.heaps.filter((h) => h.n > 0 && h.z > cam.z - 2);
   // 押しっぱなしで連投
   G.fireT -= dt; G.noAmmoT -= dt;
   if (G.throwAnim > 0) G.throwAnim -= dt;
-  if (G.holding && inPlay() && G.fireT <= 0) { doThrow(); G.fireT = FIRE_INTERVAL; }
+  if (G.holding && inPlay() && G.fireT <= 0 && G.crouch <= 0) { doThrow(); G.fireT = FIRE_INTERVAL; }
   if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
 }
 function updatePersons(dt) {
@@ -839,10 +1131,19 @@ function updatePersons(dt) {
     if (p.throwT <= 0) {
       p.throwT = rand(2.5, 6.5);
       if (phase === 'cease' || phase === 'countdown') continue;
-      p.throwAnim = 0.35;
+      // 足元のトマトをしゃがんで拾ってから投げる
       const atMe = throwing && rel > 2.5 && rel < 28 && (p.revenge || Math.random() < 0.3 + prog * 0.25);
       p.revenge = false;
-      if (atMe) enemyThrow(p.x + 0.3, 1.9, p.z); else if (rel > 0) ambientThrow(p);
+      p.crouchT = 0.45; p.pending = atMe ? 'me' : 'amb';
+    }
+    if (p.crouchT > 0) {
+      p.crouchT -= dt;
+      if (p.crouchT <= 0) {
+        p.throwAnim = 0.35;
+        if (p.pending === 'me' && inPlay()) enemyThrow(p.x + 0.3, 1.9, p.z);
+        else if (p.z - cam.z > 0) ambientThrow(p);
+        p.pending = null;
+      }
     }
   }
 }
@@ -892,7 +1193,7 @@ function updateTrucks(dt) {
     t.dumpD += move;
     if (t.dumpD > 3.6) {
       t.dumpD = 0;
-      addHeap(t.x + choice([-1, 1]) * rand(0.9, 2.8), t.z + 9.4 + rand(0, 1.2), irand(2, 5));
+      addHeap(t.x + choice([-1, 1]) * rand(0.9, 2.8), t.z + 9.4 + rand(0, 1.2), irand(4, 10));
       for (let i = 0; i < 3; i++) addDecal(t.x + rand(-1.6, 1.6), t.z + rand(8, 10), rand(0.4, 0.9));
       G.level = Math.min(1, G.level + 0.01);
     }
@@ -1500,7 +1801,7 @@ function drawPerson(p, baseY) {
   const u = P.s * p.hgt;
   if (P.x < -u || P.x > W + u || P.y - 2 * u > H) return;
   const fog = fogAt(rel);
-  const k = baseY === 0 && p.x > STREET - 3.0 ? 0.8 : 1;
+  const k = 1;
   const c = (a, kk = 1) => col(a, fog, k * kk);
   const cheer = p.spect ? p.cheer : phase === 'cease' || phase === 'result';
   const t = p.bob, sw = Math.sin(t);
@@ -1523,119 +1824,41 @@ function drawPerson(p, baseY) {
   }
   const near = u > 42, mid = u > 22;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  // ---- 脚 ----
-  const stride = p.moving ? 1 : 0.35;
-  for (const s of [-1, 1]) {
-    const l = Math.max(0, s * sw) * 0.08 * stride;
-    const hx = px(s * 0.085 * B), hy = py(0.9);
-    const kx = px(s * (0.09 * B + sw * 0.015)), ky = py(0.5 + l);
-    const ax = px(s * 0.085), ay = py(0.1 + l);
-    const lc = s > 0 ? skinD : skin;
-    taper(hx, hy, kx, ky, 0.15 * u * B, 0.095 * u * sB, lc);
-    taper(kx, ky, ax, ay, 0.1 * u * sB, 0.055 * u, lc);
-    if (near) {
-      ellipse(kx + s * 0.01 * u, ky + 0.02 * u, 0.035 * u, 0.025 * u, c(skinA, 0.85));
-      ellipse(lerp(kx, ax, 0.3) - s * 0.015 * u, lerp(ky, ay, 0.3), 0.03 * u, 0.09 * u, c(skinA, s > 0 ? 0.84 : 1.06));
-    }
-    if (p.socks) taper(ax, ay - 0.06 * u, ax, ay + 0.01 * u, 0.062 * u, 0.06 * u, c(hex('#f2f2ee')));
-    // スニーカー（白い靴底）
-    ellipse(ax + s * 0.012 * u, ay + 0.045 * u, 0.075 * u, 0.028 * u, c(hex('#eeeeea')));
-    ellipse(ax + s * 0.01 * u, ay + 0.02 * u, 0.068 * u, 0.04 * u, c(p.shoes));
-    if (near) limb(ax - 0.02 * u, ay + 0.0 * u, ax + 0.025 * u, ay + 0.01 * u, 0.008 * u, c(hex('#f4f4f0')));
-  }
-  // ---- ショートパンツ ----
-  const sl = p.female ? 0.74 : 0.6;
-  const wW = 0.155 * B, hW = 0.18 * B;
-  ctx.fillStyle = c(p.shorts); ctx.beginPath();
-  ctx.moveTo(px(-wW), py(1.04)); ctx.lineTo(px(wW), py(1.04)); ctx.lineTo(px(hW), py(sl)); ctx.lineTo(px(0.015), py(sl - 0.01));
-  ctx.lineTo(px(0), py(0.83)); ctx.lineTo(px(-0.015), py(sl - 0.01)); ctx.lineTo(px(-hW), py(sl)); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = `rgba(0,0,0,${0.16 * (1 - fog)})`; ctx.fillRect(px(0.03), py(1.04), 0.15 * u * B, (1.04 - sl) * u);
-  ctx.fillStyle = c(p.shorts, 0.75); ctx.fillRect(px(-wW), py(1.04), 2 * wW * u, 0.04 * u);
-  if (p.stripe) { ctx.fillStyle = c(hex('#f4f4f0')); ctx.fillRect(px(-hW + 0.005), py(1.0), 0.025 * u, (1.0 - sl) * u); ctx.fillRect(px(hW - 0.03), py(1.0), 0.025 * u, (1.0 - sl) * u); }
-  if (near) { limb(px(-hW + 0.02), py(sl + 0.04), px(-0.03), py(sl + 0.035), 0.006 * u, c(p.shorts, 0.7)); limb(px(0.03), py(sl + 0.035), px(hW - 0.02), py(sl + 0.04), 0.006 * u, c(p.shorts, 0.7)); }
-  // ---- 後ろ髪 ----
+  // ---- 体（キャッシュ済みの高精細スプライト） ----
+  const frame = p.crouchT > 0 ? 'crouch0'
+    : cheer ? (Math.sin(G.t * 4 + p.bobSp) > 0 ? 'cheer0' : 'cheer1')
+    : p.throwAnim > 0 ? (p.throwAnim > 0.17 ? 'throw0' : 'throw1')
+    : p.moving ? 'run' + (Math.floor((((p.bob / TAU) % 1) + 1) % 1 * 4) % 4)
+    : 'stand' + (Math.sin(p.bob * 0.4) > 0 ? 0 : 1);
+  const spr = getSprite(p.look, frame);
+  const sc = u / spr.u, d = spr.drop;
+  // 後ろ髪（体の奥）
   if (p.hairStyle === 'long' || p.hairStyle === 'bob') {
-    ctx.fillStyle = c(p.hair, 0.8); rrect(px(-0.115), py(1.7), 0.23 * u, (p.hairStyle === 'long' ? 0.4 : 0.22) * u, 0.06 * u); ctx.fill();
+    ctx.fillStyle = c(p.hair, 0.8); rrect(px(-0.115), py(1.72 - d), 0.23 * u, (p.hairStyle === 'long' ? 0.42 : 0.24) * u, 0.07 * u); ctx.fill();
   }
-  // ---- 胴体 ----
-  const shw = (p.female ? 0.168 : 0.2) * B, wai = (p.female ? 0.118 : 0.145) * B, hip = (p.female ? 0.168 : 0.155) * B;
-  const torso = () => {
-    ctx.beginPath();
-    ctx.moveTo(px(-shw), py(1.44)); ctx.quadraticCurveTo(px(0), py(1.49), px(shw), py(1.44));
-    ctx.lineTo(px(shw - 0.025), py(1.3)); ctx.quadraticCurveTo(px(wai), py(1.13), px(hip), py(0.98));
-    ctx.lineTo(px(-hip), py(0.98)); ctx.quadraticCurveTo(px(-wai), py(1.13), px(-shw + 0.025), py(1.3)); ctx.closePath();
-  };
-  // 首
-  taper(px(0), py(1.45), px(0), py(1.58), 0.085 * u * sB, 0.075 * u, skinD);
-  const lit = (col0) => {
-    const g = ctx.createLinearGradient(px(-shw), 0, px(shw), 0);
-    g.addColorStop(0, c(col0, 1.05)); g.addColorStop(0.5, c(col0)); g.addColorStop(1, c(col0, 0.76));
-    return g;
-  };
-  if (p.top === 'tank') {
-    ctx.fillStyle = lit(skinA); torso(); ctx.fill();
-    ctx.fillStyle = lit(shirtC); ctx.beginPath();
-    ctx.moveTo(px(-0.13 * B), py(1.46)); ctx.lineTo(px(-0.08 * B), py(1.46)); ctx.quadraticCurveTo(px(0), py(1.32), px(0.08 * B), py(1.46)); ctx.lineTo(px(0.13 * B), py(1.46));
-    ctx.lineTo(px(shw - 0.035), py(1.28)); ctx.quadraticCurveTo(px(wai), py(1.13), px(hip), py(0.98)); ctx.lineTo(px(-hip), py(0.98));
-    ctx.quadraticCurveTo(px(-wai), py(1.13), px(-shw + 0.035), py(1.28)); ctx.closePath(); ctx.fill();
-  } else {
-    ctx.fillStyle = lit(shirtC); torso(); ctx.fill();
-    if (p.top === 'tee') { ctx.fillStyle = skinD; ctx.beginPath(); ctx.ellipse(px(0), py(1.46), 0.06 * u * sB, 0.035 * u, 0, 0, Math.PI); ctx.fill(); }
-  }
-  ctx.save(); torso(); ctx.clip();
-  if (p.top === 'none') {
-    // 胸と腹筋の陰影
-    ctx.strokeStyle = c(skinA, 0.8); ctx.lineWidth = Math.max(0.6, 0.012 * u);
-    ctx.beginPath(); ctx.moveTo(px(-0.14 * B), py(1.3)); ctx.quadraticCurveTo(px(-0.07 * B), py(1.24), px(-0.01), py(1.3)); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(px(0.01), py(1.3)); ctx.quadraticCurveTo(px(0.07 * B), py(1.24), px(0.14 * B), py(1.3)); ctx.stroke();
-    if (near) {
-      limb(px(0), py(1.22), px(0), py(1.02), 0.008 * u, c(skinA, 0.84));
-      for (const yy of [1.17, 1.11]) limb(px(-0.05), py(yy), px(0.05), py(yy), 0.006 * u, c(skinA, 0.88));
-      circle(px(0), py(1.04), 0.008 * u, c(skinA, 0.7));
-      circle(px(-0.08 * B), py(1.32), 0.008 * u, c(skinA, 0.65)); circle(px(0.08 * B), py(1.32), 0.008 * u, c(skinA, 0.65));
+  ctx.globalAlpha = 1 - fog * 0.8;
+  ctx.drawImage(spr.cv, X - spr.cx * sc, Y - spr.fy * sc, spr.cv.width * sc, spr.cv.height * sc);
+  ctx.globalAlpha = 1;
+  // トマトの染み（当たるほど赤くなる）
+  if (p.stain > 0.04 || p.blots.length) {
+    ctx.save(); torsoPath(ctx, px, py, p, d); ctx.clip();
+    ctx.fillStyle = `rgba(200,30,18,${Math.min(0.7, p.stain * 0.75) * (1 - fog)})`; ctx.fillRect(px(-0.4), py(1.6 - d), 0.8 * u, 0.7 * u);
+    for (const bl of p.blots) {
+      circle(px(bl.dx * B), py(bl.dy - d), bl.r * u, `rgba(190,22,12,${0.85 * (1 - fog)})`);
+      if (mid) {
+        circle(px(bl.dx * B + bl.r * 0.6), py(bl.dy - d - bl.r * 0.9), bl.r * u * 0.4, `rgba(190,22,12,${0.7 * (1 - fog)})`);
+        ctx.fillStyle = `rgba(175,20,10,${0.55 * (1 - fog)})`; ctx.fillRect(px(bl.dx * B) - bl.r * u * 0.15, py(bl.dy - d), bl.r * u * 0.3, bl.r * u * 1.8);
+      }
     }
-  } else if (mid) {
-    // 濡れたシャツのしわ
-    ctx.strokeStyle = `rgba(0,0,0,${0.1 * (1 - fog)})`; ctx.lineWidth = Math.max(0.6, 0.008 * u);
-    ctx.beginPath();
-    ctx.moveTo(px(-0.12 * B), py(1.28)); ctx.quadraticCurveTo(px(-0.02), py(1.2), px(0.1 * B), py(1.14));
-    ctx.moveTo(px(-0.1 * B), py(1.1)); ctx.quadraticCurveTo(px(0), py(1.05), px(0.12 * B), py(1.02));
-    ctx.moveTo(px(0.05), py(1.38)); ctx.quadraticCurveTo(px(0.09 * B), py(1.3), px(0.06), py(1.22));
-    ctx.stroke();
-    ctx.fillStyle = `rgba(255,255,255,${0.12 * (1 - fog)})`; ctx.beginPath(); ctx.ellipse(px(-0.08 * B), py(1.3), 0.04 * u, 0.1 * u, 0.3, 0, TAU); ctx.fill();
+    ctx.restore();
   }
-  for (const bl of p.blots) {
-    circle(px(bl.dx * B), py(bl.dy), bl.r * u, `rgba(190,22,12,${0.85 * (1 - fog)})`);
-    if (mid) {
-      circle(px(bl.dx * B + bl.r * 0.6), py(bl.dy - bl.r * 0.9), bl.r * u * 0.4, `rgba(190,22,12,${0.7 * (1 - fog)})`);
-      ctx.fillStyle = `rgba(175,20,10,${0.55 * (1 - fog)})`; ctx.fillRect(px(bl.dx * B) - bl.r * u * 0.15, py(bl.dy), bl.r * u * 0.3, bl.r * u * 1.8);
-    }
-  }
-  ctx.restore();
-  // ---- 腕 ----
-  for (const s of [-1, 1]) {
-    let a1, a2;
-    if (cheer) { a1 = 2.5 + 0.25 * Math.sin(G.t * 4 + s + p.bobSp); a2 = a1 + 0.35; }
-    else if (s === 1 && p.throwAnim > 0) { const q = p.throwAnim / 0.35; a1 = q > 0.45 ? 2.7 : 1.8; a2 = q > 0.45 ? 3.9 : 1.9; }
-    else { const swing = s * sw * (p.moving ? 0.55 : 0.18); a1 = 0.14 + swing; a2 = 0.42 + swing * 1.4; }
-    const sx = px(s * (shw - 0.025)), sy = py(1.42);
-    const ex = sx + Math.sin(a1) * s * 0.29 * u, ey = sy + Math.cos(a1) * 0.29 * u;
-    const hx2 = ex + Math.sin(a2) * s * 0.25 * u, hy2 = ey + Math.cos(a2) * 0.25 * u;
-    const sk = s > 0 ? skinD : skin;
-    taper(sx, sy, ex, ey, 0.1 * u * sB, 0.072 * u * sB, sk);
-    taper(ex, ey, hx2, hy2, 0.072 * u * sB, 0.052 * u, sk);
-    // 手（親指つき）
-    const hd = Math.atan2(hy2 - ey, hx2 - ex);
-    ellipse(hx2 + Math.cos(hd) * 0.035 * u, hy2 + Math.sin(hd) * 0.035 * u, 0.05 * u, 0.034 * u, sk, hd);
-    if (near) ellipse(hx2 + Math.cos(hd - s * 0.9) * 0.035 * u, hy2 + Math.sin(hd - s * 0.9) * 0.035 * u, 0.022 * u, 0.012 * u, c(skinA, 0.85), hd - s * 0.9);
-    if (p.top === 'tee') {
-      const mx = lerp(sx, ex, 0.45), my = lerp(sy, ey, 0.45);
-      taper(sx, sy, mx, my, 0.135 * u * sB, 0.115 * u * sB, c(shirtC, s > 0 ? 0.82 : 1));
-    }
-    if (s === 1 && p.throwAnim > 0) { circle(hx2, hy2 - 0.03 * u, 0.065 * u, c(TOM)); if (near) circle(hx2 - 0.02 * u, hy2 - 0.05 * u, 0.02 * u, 'rgba(255,255,255,.35)'); }
+  if (frame === 'throw0' || frame === 'crouch0') {
+    const h = spr.hands[1];
+    circle(px(h[0]), py(h[1]) - 0.03 * u, 0.065 * u, c(TOM));
+    if (mid) circle(px(h[0]) - 0.02 * u, py(h[1]) - 0.05 * u, 0.02 * u, 'rgba(255,255,255,.35)');
   }
   // ---- 頭 ----
-  const hx = px(0), hy = py(1.62), rx = 0.087 * u, ry = 0.112 * u;
+  const hx = px(0), hy = py(1.62 - d), rx = 0.087 * u, ry = 0.112 * u;
   const headPath = () => {
     ctx.beginPath();
     ctx.ellipse(hx, hy - ry * 0.1, rx, ry * 0.9, 0, Math.PI, TAU);
@@ -1763,115 +1986,56 @@ function drawPlayer(p) {
   const P = proj(p.x, 0, p.z);
   const u = P.s;
   const run = Math.min(1, Math.hypot(G.vel.x, G.vel.z) / 4);
-  const ph = G.runPhase;
-  const k = p.x > STREET - 3.0 ? 0.82 : 1;
-  const c = (a, kk = 1) => col(a, 0, k * kk);
-  const bounce = Math.abs(Math.sin(ph)) * 0.05 * run * u + (G.stun > 0 ? Math.sin(G.t * 9) * 0.02 * u : 0);
-  const lean = G.vel.x * 0.012;
+  const frame = G.crouch > 0 ? 'crouch0'
+    : G.throwAnim > 0 ? (G.throwAnim > 0.12 ? 'throw0' : 'throw1')
+    : run > 0.15 ? 'run' + (Math.floor((((G.runPhase / TAU) % 1) + 1) % 1 * 8) % 8) : 'stand0';
+  const spr = getSprite(PLAYER_LOOK, frame);
+  const bounce = (frame.startsWith('run') ? Math.abs(Math.sin(G.runPhase)) * 0.05 * run * u : 0) + (G.stun > 0 ? Math.sin(G.t * 9) * 0.02 * u : 0);
   const X = P.x, Y = P.y - bounce;
-  const px = (dx, dy = 0) => X + (dx + lean * dy) * u, py = (dy) => Y - dy * u;
-  const skinA = p.skin, skin = c(skinA), skinD = c(skinA, 0.8);
-  const shirtC = mixArr(p.shirt, STAIN, Math.min(0.9, p.stain));
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const px = (dx) => X + dx * u, py = (dy) => Y - dy * u;
+  const c = (a, kk = 1) => col(a, 0, kk);
   ellipse(P.x, P.y, 0.32 * u, 0.08 * u, 'rgba(0,0,0,0.28)');
-  // 脚（走ると後ろ足の靴底が見える）
-  for (const s of [-1, 1]) {
-    const q = Math.sin(ph + (s > 0 ? 0 : Math.PI));
-    const fw = Math.max(0, q) * run, bk = Math.max(0, -q) * run;
-    const hx = px(s * 0.09, 0.9), hy = py(0.9);
-    const kx = px(s * 0.1, 0.5), ky = py(0.5 + fw * 0.16 + bk * 0.02);
-    const ax = px(s * 0.09, 0.1), ay = py(0.08 + fw * 0.06 + bk * 0.34);
-    const lc = s > 0 ? skinD : skin;
-    taper(hx, hy, kx, ky, 0.16 * u, 0.1 * u, lc);
-    taper(kx, ky, ax, ay, 0.115 * u, 0.06 * u, lc);
-    ellipse(lerp(kx, ax, 0.3), lerp(ky, ay, 0.3), 0.045 * u, 0.1 * u, c(skinA, s > 0 ? 0.76 : 0.92));
-    taper(ax, ay - 0.05 * u, ax, ay + 0.01 * u, 0.064 * u, 0.062 * u, c(hex('#f2f2ee')));
-    if (bk > 0.3) {
-      ellipse(ax, ay + 0.04 * u, 0.07 * u, 0.06 * u, c(p.shoes));
-      ellipse(ax, ay + 0.05 * u, 0.055 * u, 0.045 * u, c(hex('#e8e8e2')));
-    } else {
-      ellipse(ax, ay + 0.035 * u, 0.072 * u, 0.04 * u, c(p.shoes));
-      ellipse(ax, ay + 0.06 * u, 0.074 * u, 0.018 * u, c(hex('#eeeeea')));
+  const sc = u / spr.u, d = spr.drop;
+  ctx.drawImage(spr.cv, X - spr.cx * sc, Y - spr.fy * sc, spr.cv.width * sc, spr.cv.height * sc);
+  // 背中のトマトの染み
+  if (p.stain > 0.02 || p.blots.length) {
+    ctx.save(); torsoPath(ctx, px, py, PLAYER_LOOK, d); ctx.clip();
+    ctx.fillStyle = `rgba(200,30,18,${Math.min(0.75, p.stain * 0.8)})`; ctx.fillRect(px(-0.4), py(1.6 - d), 0.8 * u, 0.7 * u);
+    for (const bl of p.blots) {
+      circle(px(bl.dx), py(bl.dy - d), bl.r * u, 'rgba(190,22,12,0.85)');
+      circle(px(bl.dx + bl.r * 0.6), py(bl.dy - d - bl.r * 0.9), bl.r * u * 0.4, 'rgba(190,22,12,0.7)');
+      ctx.fillStyle = 'rgba(175,20,10,0.55)'; ctx.fillRect(px(bl.dx) - bl.r * u * 0.15, py(bl.dy - d), bl.r * u * 0.3, bl.r * u * 1.8);
     }
+    ctx.restore();
   }
-  // ショートパンツ（後ろ）
-  ctx.fillStyle = c(p.shorts); ctx.beginPath();
-  ctx.moveTo(px(-0.165, 1.05), py(1.05)); ctx.lineTo(px(0.165, 1.05), py(1.05)); ctx.lineTo(px(0.19, 0.6), py(0.6)); ctx.lineTo(px(0.015, 0.6), py(0.59));
-  ctx.lineTo(px(0, 0.82), py(0.82)); ctx.lineTo(px(-0.015, 0.6), py(0.59)); ctx.lineTo(px(-0.19, 0.6), py(0.6)); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.fillRect(px(0.03, 0.8), py(1.05), 0.16 * u, 0.45 * u);
-  ctx.fillStyle = c(p.shorts, 0.72); ctx.fillRect(px(-0.165, 1.05), py(1.05), 0.33 * u, 0.045 * u);
-  limb(px(0, 1.0), py(1.0), px(0, 0.83), py(0.83), 0.006 * u, c(p.shorts, 0.6));
-  for (const s of [-1, 1]) { ctx.strokeStyle = c(p.shorts, 0.65); ctx.lineWidth = 0.006 * u; ctx.strokeRect(px(s > 0 ? 0.04 : -0.14, 0.95), py(0.97), 0.1 * u, 0.1 * u); }
-  // 腕
-  const throwing = G.throwAnim > 0;
-  for (const s of [-1, 1]) {
-    let a1, a2;
-    if (s === 1 && throwing) { const q = G.throwAnim / 0.25; a1 = 2.9 - (1 - q) * 0.3; a2 = 3.05; }
-    else { const sw2 = Math.sin(ph + (s > 0 ? Math.PI : 0)) * (0.2 + run * 0.6); a1 = 0.18 + sw2 * 0.6; a2 = 0.6 + Math.max(0, sw2) * 1.2 + run * 0.6; }
-    const sx = px(s * 0.205, 1.42), sy = py(1.42);
-    const ex = sx + Math.sin(a1) * s * 0.29 * u, ey = sy + Math.cos(a1) * 0.29 * u;
-    const hx2 = ex + Math.sin(a2) * s * 0.26 * u, hy2 = ey + Math.cos(a2) * 0.26 * u;
-    const sk = s > 0 ? skinD : skin;
-    taper(sx, sy, ex, ey, 0.105 * u, 0.078 * u, sk);
-    taper(ex, ey, hx2, hy2, 0.078 * u, 0.055 * u, sk);
-    ellipse(hx2, hy2, 0.05 * u, 0.045 * u, sk);
-    if (s === 1 && throwing && G.throwAnim > 0.12) { circle(hx2, hy2 - 0.05 * u, 0.065 * u, c(TOM)); }
-    p[s > 0 ? 'rArm' : 'lArm'] = { sx, sy, ex, ey };
+  // 手に持ったトマト
+  const h = spr.hands[1];
+  if ((G.ammo > 0 && frame !== 'throw1') || (frame === 'crouch0' && G.crouchGot)) {
+    circle(px(h[0]), py(h[1]) - 0.02 * u, 0.065 * u, c(TOM));
+    circle(px(h[0]) - 0.02 * u, py(h[1]) - 0.04 * u, 0.02 * u, 'rgba(255,255,255,.4)');
   }
-  // 胴体（背中）
-  const torso = () => {
-    ctx.beginPath();
-    ctx.moveTo(px(-0.21, 1.44), py(1.44)); ctx.quadraticCurveTo(px(0, 1.5), py(1.5), px(0.21, 1.44), py(1.44));
-    ctx.lineTo(px(0.19, 1.28), py(1.28)); ctx.quadraticCurveTo(px(0.15, 1.12), py(1.12), px(0.165, 0.98), py(0.98));
-    ctx.lineTo(px(-0.165, 0.98), py(0.98)); ctx.quadraticCurveTo(px(-0.15, 1.12), py(1.12), px(-0.19, 1.28), py(1.28)); ctx.closePath();
-  };
-  const g = ctx.createLinearGradient(px(-0.21, 1.2), 0, px(0.21, 1.2), 0);
-  g.addColorStop(0, c(shirtC, 1.04)); g.addColorStop(0.5, c(shirtC)); g.addColorStop(1, c(shirtC, 0.78));
-  ctx.fillStyle = g; torso(); ctx.fill();
-  ctx.save(); torso(); ctx.clip();
-  ctx.strokeStyle = 'rgba(0,0,0,0.1)'; ctx.lineWidth = 0.008 * u;
-  ctx.beginPath();
-  ctx.moveTo(px(-0.13, 1.36), py(1.36)); ctx.quadraticCurveTo(px(-0.07, 1.27), py(1.27), px(-0.02, 1.3), py(1.3));
-  ctx.moveTo(px(0.13, 1.36), py(1.36)); ctx.quadraticCurveTo(px(0.07, 1.27), py(1.27), px(0.02, 1.3), py(1.3));
-  ctx.moveTo(px(0, 1.42), py(1.42)); ctx.lineTo(px(0, 1.05), py(1.05));
-  ctx.moveTo(px(-0.14, 1.1), py(1.1)); ctx.quadraticCurveTo(px(0, 1.05), py(1.05), px(0.14, 1.1), py(1.1));
-  ctx.stroke();
-  for (const bl of p.blots) {
-    circle(px(bl.dx, bl.dy), py(bl.dy), bl.r * u, 'rgba(190,22,12,0.85)');
-    circle(px(bl.dx + bl.r * 0.6, bl.dy), py(bl.dy - bl.r * 0.9), bl.r * u * 0.4, 'rgba(190,22,12,0.7)');
-    ctx.fillStyle = 'rgba(175,20,10,0.55)'; ctx.fillRect(px(bl.dx, bl.dy) - bl.r * u * 0.15, py(bl.dy), bl.r * u * 0.3, bl.r * u * 1.8);
-  }
-  ctx.restore();
-  // 袖
-  for (const s of [-1, 1]) {
-    const a = p[s > 0 ? 'rArm' : 'lArm'];
-    taper(a.sx, a.sy, lerp(a.sx, a.ex, 0.45), lerp(a.sy, a.ey, 0.45), 0.14 * u, 0.12 * u, c(shirtC, s > 0 ? 0.82 : 1));
-  }
-  // 首と頭（後頭部）
-  taper(px(0, 1.45), py(1.45), px(0, 1.58), py(1.58), 0.095 * u, 0.085 * u, skinD);
-  const hx = px(0, 1.62), hy = py(1.62), rx = 0.09 * u, ry = 0.115 * u;
+  // 後頭部
+  const hx = px(0), hy = py(1.62 - d), rx = 0.09 * u, ry = 0.115 * u;
+  const skinA = PLAYER_LOOK.skin, skin = c(skinA), skinD = c(skinA, 0.8);
   for (const s of [-1, 1]) ellipse(hx + s * rx * 0.97, hy + ry * 0.05, rx * 0.17, ry * 0.26, s > 0 ? skinD : skin);
-  ellipse(hx, hy, rx, ry, skin);
-  // 髪（後頭部全体）
-  ctx.fillStyle = c(p.hair);
+  const hg = ctx.createRadialGradient(hx - rx * 0.3, hy - ry * 0.3, 0, hx, hy, rx * 1.2);
+  hg.addColorStop(0, c(skinA, 1.05)); hg.addColorStop(1, c(skinA, 0.8));
+  ellipse(hx, hy, rx, ry, hg);
+  ctx.fillStyle = c(PLAYER_LOOK.hair);
   ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.08, rx * 1.04, ry * 0.98, 0, Math.PI * 0.92, Math.PI * 2.08); ctx.quadraticCurveTo(hx, hy + ry * 0.95, hx - rx * 1.0, hy + ry * 0.3); ctx.fill();
-  ctx.strokeStyle = c(p.hair, 1.4); ctx.lineWidth = 0.008 * u; ctx.globalAlpha = 0.5;
-  ctx.beginPath(); ctx.ellipse(hx - rx * 0.2, hy - ry * 0.4, rx * 0.6, ry * 0.4, -0.3, Math.PI * 1.05, Math.PI * 1.7); ctx.stroke();
+  ctx.strokeStyle = c(PLAYER_LOOK.hair, 1.6); ctx.lineWidth = Math.max(1, 0.006 * u); ctx.globalAlpha = 0.45;
+  for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.moveTo(hx + (i - 3) * rx * 0.22, hy - ry * 0.8); ctx.quadraticCurveTo(hx + (i - 3) * rx * 0.3, hy - ry * 0.1, hx + (i - 3) * rx * 0.25, hy + ry * 0.55); ctx.stroke(); }
   ctx.globalAlpha = 1;
-  // ゴーグルのストラップ
-  ctx.fillStyle = c(hex('#1d1d1d')); ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.02, rx * 1.05, ry * 0.07, 0, 0, Math.PI); ctx.fill();
-  ctx.fillRect(hx - rx * 1.05, hy - ry * 0.06, rx * 2.1, ry * 0.08);
-  // 赤いバンダナ（祭りのパニュエロ）
+  ctx.fillStyle = c(hex('#1d1d1d')); ctx.fillRect(hx - rx * 1.05, hy - ry * 0.06, rx * 2.1, ry * 0.08);
+  const fl = Math.sin(G.t * 12) * 0.03 * u * (0.4 + run);
   ctx.fillStyle = c(hex('#d42a1c'));
   ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.42, rx * 1.06, ry * 0.14, 0, 0, TAU); ctx.fill();
-  const fl = Math.sin(G.t * 12) * 0.03 * u * (0.4 + run);
   ctx.beginPath(); ctx.moveTo(hx + rx * 0.1, hy - ry * 0.4); ctx.lineTo(hx + rx * 0.55 + fl, hy + ry * 0.35); ctx.lineTo(hx + rx * 0.3 + fl, hy + ry * 0.4); ctx.closePath(); ctx.fill();
   ctx.beginPath(); ctx.moveTo(hx - rx * 0.05, hy - ry * 0.4); ctx.lineTo(hx - rx * 0.4 - fl, hy + ry * 0.3); ctx.lineTo(hx - rx * 0.15 - fl, hy + ry * 0.38); ctx.closePath(); ctx.fill();
   circle(hx, hy - ry * 0.38, rx * 0.14, c(hex('#b01e12')));
-  if (p.stain > 0.3) { circle(hx - rx * 0.3, hy - ry * 0.6, rx * 0.22, c(TOM)); }
-  if (p.stain > 0.6) { circle(hx + rx * 0.4, hy - ry * 0.1, rx * 0.18, c(TOM)); }
+  if (p.stain > 0.3) circle(hx - rx * 0.3, hy - ry * 0.6, rx * 0.22, c(TOM));
+  if (p.stain > 0.6) circle(hx + rx * 0.4, hy - ry * 0.1, rx * 0.18, c(TOM));
 }
-
 // ================= 描画：トラック・トマト =================
 function drawTruck(t) {
   const x = t.x, rel = t.z - cam.z;
@@ -1947,8 +2111,10 @@ function drawHeap(h) {
   const fog = fogAt(rel);
   const P = proj(h.x, 0, h.z);
   ellipse(P.x, P.y, 0.65 * P.s, 0.65 * P.s * cam.eye / rel, col(PULP, fog, 0.85));
-  for (const q of h.pts) {
-    const Q = proj(h.x + q.dx, q.dy + 0.06, h.z + q.dz);
+  const show = Math.min(h.pts.length, h.n * 2 + 1);
+  for (let i = h.pts.length - show; i < h.pts.length; i++) {
+    const q = h.pts[i];
+    const Q = proj(h.x + q.dx, q.dy * Math.min(1, h.n / 5) + 0.06, h.z + q.dz);
     const r = Math.max(1, 0.075 * Q.s);
     circle(Q.x, Q.y, r, col(hex('#d8261a'), fog));
     if (r > 3) circle(Q.x - r * 0.3, Q.y - r * 0.35, r * 0.28, `rgba(255,255,255,${0.35 * (1 - fog)})`);
@@ -2063,12 +2229,10 @@ function drawHUD() {
   if (G.combo > 1) text(`コンボ ×${G.combo}`, W - 195, 96, 20, '#ffe14d');
   // 弾数
   const ay = isTouch ? 84 : H - 62;
-  ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 330, 48, 14); ctx.fill();
-  for (let i = 0; i < MAX_AMMO; i++) {
-    const x = 34 + i * 20.5, y = ay + 24;
-    if (i < G.ammo) drawTomato(x, y, 8, 0); else circle(x, y, 7, 'rgba(255,255,255,.18)');
-  }
-  if (G.ammo === 0 && inPlay()) text('トマト切れ！ 道路のトマトの山（▼）に近づいて拾え！', 20, isTouch ? ay + 66 : ay - 20, 17, '#ffe14d', 'left');
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 250, 48, 14); ctx.fill();
+  if (G.ammo > 0) { drawTomato(42, ay + 24, 15, 0.6); text('トマトを持っている！ 投げろ', 66, ay + 24, 16, '#fff', 'left', null); }
+  else if (G.crouch > 0) { text('しゃがんで拾い中…', 28, ay + 24, 16, '#9cff8a', 'left', null); }
+  else { circle(42, ay + 24, 14, 'rgba(255,255,255,.15)'); text('手ぶら：トマトの山へ！', 66, ay + 24, 16, '#ffe14d', 'left', null); }
   // 照準
   if (inPlay()) {
     const tgt = pickTarget(G.aim.x, G.aim.y);
@@ -2104,7 +2268,7 @@ function drawHUD() {
     text('10:59 — 号砲を待て…', W / 2, H / 2 - 90, 28, '#fff');
     text(String(c), W / 2, H / 2, 110, '#ffe14d');
     text(isTouch ? '左側をスワイプで走る ・ 右側スワイプでねらう ・ 右下ボタンで投げる' : 'WASD / 矢印で走る ・ クリックで投げる（押しっぱなしで連投）', W / 2, H / 2 + 90, 18, '#fff');
-    text('トマトは道路に落ちた山の近くを通ると自動で拾える！', W / 2, H / 2 + 120, 18, '#ffe14d');
+    text('トマトは1個だけ持てる。トマトの山に近づくとしゃがんで拾う！', W / 2, H / 2 + 120, 18, '#ffe14d');
   }
   if (phase === 'battle' && G.elapsed < 5) text('走ってトマトの山を拾い、投げまくれ！ 受けた数も得点！', W / 2, H - 110, 20, '#fff');
   if (phase === 'battle' && remain <= 5 && remain > 0) text(String(Math.ceil(remain)), W / 2, H / 2 - 40, 90, 'rgba(255,225,77,.85)');
@@ -2118,6 +2282,7 @@ function loop(now) {
   last = now;
   update(dt);
   updateMusic();
+  bakeSome(phase === 'battle' || phase === 'cease' ? 1 : 4);
   draw();
   requestAnimationFrame(loop);
 }

@@ -2149,7 +2149,7 @@ function rayWorld(sx, sy) {
 function doThrow() {
   if (G.stun > 0) return;
   if (G.ammo <= 0) {
-    if (G.noAmmoT <= 0) { addMsg(tr('msg.noTomato'), '#fff', 1.6); G.noAmmoT = 1.2; }
+    if (G.noAmmoT <= 0) G.noAmmoT = 1.2;
     return;
   }
   if (G.throwAnim > 0) return;
@@ -2206,7 +2206,6 @@ function hitPerson(per, pr) {
   launchFirework(per.x, 2.0 * per.hgt, per.z);
   G.combo++; G.comboT = 2.6; G.maxCombo = Math.max(G.maxCombo, G.combo);
   addFloat(sp.x, sp.y - 20, G.combo > 1 ? `HIT! ×${G.combo}` : 'HIT!', '#fff');
-  if (G.combo % 5 === 0) addMsg(tr('msg.combo', { n: G.combo }), '#ffe14d', 1.4);
   if (Math.random() < 0.6) { per.throwT = Math.min(per.throwT, rand(0.4, 1.1)); per.revenge = true; }
 }
 // 被弾：画面に飛沫が飛び散る
@@ -2225,7 +2224,6 @@ function getHit(pr) {
   sfx.hitme();
   G.floats = G.floats.filter((f) => !f.recv);
   G.floats.push({ x: ix, y: iy - 90, t: tr('float.hitme', { n: G.received }), color: '#ffb3a8', life: 1, recv: true });
-  if (G.received % 10 === 0) addMsg(tr('msg.recv10', { n: G.received }), '#ffb3a8', 1.4);
 }
 
 // ================= 更新 =================
@@ -2438,7 +2436,7 @@ function updateTrucks(dt) {
     const move = t.speed * dt;
     t.z -= move;
     const rel = t.z - pl.z;
-    if (!t.warned && rel < 50) { t.warned = true; sfx.horn(); if (inPlay()) addMsg(tr('msg.truck'), '#ffe14d', 2.2); }
+    if (!t.warned && rel < 50) { t.warned = true; sfx.horn();  }
     // 荷台からトマトを道路にばらまく
     t.dumpD += move;
     if (t.dumpD > 3.6) {
@@ -2456,7 +2454,6 @@ function updateTrucks(dt) {
       t.hitDone = true;
       G.truckHits++; G.stun = 2; G.shake = 1; sfx.bump();
       pl.x = clamp(t.x + (pl.x >= t.x ? 1 : -1) * 2.0, -WALK + 0.2, WALK - 0.2);
-      addMsg(tr('msg.truckHit'), '#ff8a7a', 2.2);
     }
   }
   G.trucks = G.trucks.filter((t) => t.z + 10 > pl.z - 30 && t.z > -30);
@@ -2662,10 +2659,9 @@ function drawHUD() {
   if (G.combo > 1) text(tr('hud.combo', { n: G.combo }), W - 195, 124, 20, '#ffe14d');
   // 弾数
   const ay = isTouch ? 84 : H - 62;
-  ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 330, 48, 14); ctx.fill();
-  if (G.ammo > 0) { drawTomato(36, ay + 24, 13, 0.6); if (G.ammo > 1) drawTomato(62, ay + 24, 13, 0.6); else circle(62, ay + 24, 12, 'rgba(255,255,255,.15)'); text(tr(G.ammo === 1 ? 'hud.ammo1' : 'hud.ammo', { n: G.ammo }), 84, ay + 24, 16, '#fff', 'left', null); }
-  else if (G.crouch > 0) { text(tr('hud.crouch'), 28, ay + 24, 16, '#9cff8a', 'left', null); }
-  else { circle(42, ay + 24, 14, 'rgba(255,255,255,.15)'); text(tr('hud.empty'), 66, ay + 24, 16, '#ffe14d', 'left', null); }
+  // 文字は出さず、手持ちのトマトの数だけ表示（空のまま投げようとすると赤く点滅）
+  ctx.fillStyle = G.noAmmoT > 0 && Math.floor(G.t * 8) % 2 === 0 ? 'rgba(200,30,20,.6)' : 'rgba(0,0,0,.45)'; rrect(14, ay, 76, 48, 14); ctx.fill();
+  for (let i = 0; i < 2; i++) { if (G.ammo > i) drawTomato(38 + i * 28, ay + 24, 13, 0.6); else circle(38 + i * 28, ay + 24, 12, 'rgba(255,255,255,.18)'); }
   // 照準
   if (inPlay()) {
     const tgt = pickTarget(G.aim.x, G.aim.y);
@@ -2685,7 +2681,7 @@ function drawHUD() {
     const rel = t.z - pl.z;
     if (rel < 35 && rel > -9 && inPlay() && Math.abs(pl.x - t.x) < 1.9) {
       if (Math.floor(G.t * 6) % 2 === 0) { ctx.fillStyle = 'rgba(255,40,20,.18)'; ctx.fillRect(0, 0, W, H); }
-      text(tr('hud.truck', { dir: t.x > pl.x ? tr('hud.left2') : tr('hud.right2') }), W / 2, 132, 20, '#ffd54a');
+      text(t.x > pl.x ? '⚠ ←' : '⚠ →', W / 2, 132, 30, '#ffd54a');
     }
   }
   if (G.stun > 0) text(tr('hud.stun'), W / 2, H / 2, 36, '#ffb3a8');
@@ -2701,10 +2697,7 @@ function drawHUD() {
     const c = Math.ceil(COUNTDOWN - G.timer);
     text(tr('cd.wait'), W / 2, H / 2 - 90, 28, '#fff');
     text(String(c), W / 2, H / 2, 110, '#ffe14d');
-    text(isTouch ? tr('cd.touch') : tr('cd.pc'), W / 2, H / 2 + 90, 18, '#fff');
-    text(tr('cd.pick'), W / 2, H / 2 + 120, 18, '#ffe14d');
   }
-  if (phase === 'battle' && G.elapsed < 5) text(tr('hud.hint'), W / 2, H - 110, 20, '#fff');
   if (phase === 'battle' && remain <= 5 && remain > 0) text(String(Math.ceil(remain)), W / 2, H / 2 + 40, 84, 'rgba(255,225,77,.85)');
   if (phase === 'cease') {
     // 終了の号砲：¡Se acabó! と、その下に説明を1行だけ

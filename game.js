@@ -914,33 +914,92 @@ function makePerson(x, z) {
   return p;
 }
 // ---- インスタンス描画：トマトの跡 ----
-const DECAL_N = 900;
-const decalMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-const DECALS = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14), decalMat, DECAL_N);
-DECALS.receiveShadow = true; DECALS.frustumCulled = false;
-{ const m0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < DECAL_N; i++) { DECALS.setMatrixAt(i, m0); DECALS.setColorAt(i, new THREE.Color(1, 0, 0)); } }
-scene.add(DECALS);
-let decalIdx = 0;
+// ---- トマトの汁あと（不規則な形・果肉・種・濡れたつや。地面用4種＋壁用2種） ----
+function splatTexture(seed, wall) {
+  return canvasTex(256, 256, (g, w, h) => {
+    const cx = w / 2, cy = wall ? h * 0.36 : h / 2, R = w * (wall ? 0.26 : 0.3);
+    // 外へ飛んだ雫ととげ
+    for (let i = 0; i < 22; i++) {
+      const a = rand(0, TAU), d = R * rand(1.05, 1.75), r = rand(1.5, 6);
+      g.fillStyle = `rgba(${170 + rand(-20, 30) | 0},${20 + rand(0, 25) | 0},12,${rand(0.55, 0.9)})`;
+      g.beginPath(); g.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r * rand(1, 2.2), r, a, 0, TAU); g.fill();
+      if (Math.random() < 0.5) { g.strokeStyle = 'rgba(175,28,14,0.7)'; g.lineWidth = rand(1.5, 4); g.lineCap = 'round'; g.beginPath(); g.moveTo(cx + Math.cos(a) * R * 0.8, cy + Math.sin(a) * R * 0.8); g.lineTo(cx + Math.cos(a) * d * 0.95, cy + Math.sin(a) * d * 0.95); g.stroke(); }
+    }
+    // 本体：ゆがんだ輪郭
+    const pts = [], n = 40;
+    for (let i = 0; i < n; i++) { const a = (i / n) * TAU; const k = 1 + 0.22 * Math.sin(a * 3 + seed) + 0.12 * Math.sin(a * 7 + seed * 2) + rand(-0.08, 0.12); pts.push([cx + Math.cos(a) * R * k, cy + Math.sin(a) * R * k * (wall ? 0.85 : 1)]); }
+    const path = () => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i <= n; i++) { const p = pts[i % n], q = pts[(i + 1) % n]; g.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); } g.closePath(); };
+    const rg = g.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 1.3);
+    rg.addColorStop(0, 'rgba(150,14,8,0.95)'); rg.addColorStop(0.55, 'rgba(196,30,14,0.9)'); rg.addColorStop(1, 'rgba(228,72,42,0.5)');
+    path(); g.fillStyle = rg; g.fill();
+    g.strokeStyle = 'rgba(110,8,4,0.45)'; g.lineWidth = 3; path(); g.stroke();
+    // 壁：下へ垂れる筋
+    if (wall) for (let i = 0; i < 6; i++) {
+      const x = cx + rand(-R * 0.8, R * 0.8), y0 = cy + R * rand(0.3, 0.7), L = rand(h * 0.15, h * 0.55), wd = rand(3, 8);
+      const lg = g.createLinearGradient(0, y0, 0, y0 + L); lg.addColorStop(0, 'rgba(180,24,12,0.9)'); lg.addColorStop(1, 'rgba(180,24,12,0.2)');
+      g.fillStyle = lg; g.beginPath(); if (g.roundRect) g.roundRect(x - wd / 2, y0, wd, L, wd / 2); else g.rect(x - wd / 2, y0, wd, L); g.fill();
+      g.fillStyle = 'rgba(170,20,10,0.85)'; g.beginPath(); g.arc(x, y0 + L, wd * 0.7, 0, TAU); g.fill();
+    }
+    // 果肉のかたまり・皮のかけら・種
+    for (let i = 0; i < 14; i++) {
+      const a = rand(0, TAU), d = rand(0, R * 0.8);
+      g.fillStyle = `rgba(${225 + rand(0, 30) | 0},${60 + rand(0, 50) | 0},${30 + rand(0, 30) | 0},${rand(0.5, 0.85)})`;
+      g.beginPath(); g.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rand(4, 12), rand(3, 8), rand(0, 3), 0, TAU); g.fill();
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = rand(0, TAU), d = rand(0, R * 0.9);
+      g.strokeStyle = 'rgba(205,30,18,0.95)'; g.lineWidth = rand(2, 4);
+      g.beginPath(); g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rand(6, 14), rand(0, 3), rand(3, 5)); g.stroke();
+    }
+    for (let i = 0; i < 26; i++) {
+      const a = rand(0, TAU), d = rand(0, R * 0.85);
+      g.fillStyle = `rgba(240,215,140,${rand(0.6, 0.9)})`;
+      g.beginPath(); g.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2.6, 1.6, rand(0, 3), 0, TAU); g.fill();
+    }
+    // 濡れたつや
+    for (let i = 0; i < 5; i++) {
+      const a = rand(0, TAU), d = rand(0, R * 0.6);
+      g.strokeStyle = 'rgba(255,235,225,0.35)'; g.lineWidth = rand(1.5, 3); g.lineCap = 'round';
+      g.beginPath(); g.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rand(5, 12), -2.4, -1.2); g.stroke();
+    }
+  }, false);
+}
+const DECAL_N = 280;
+const decalGeo = new THREE.PlaneGeometry(2, 2);
+const DECAL_SETS = [];
+for (let i = 0; i < 6; i++) {
+  const wall = i >= 4;
+  const mat = new THREE.MeshStandardMaterial({ map: splatTexture(i * 1.7, wall), transparent: true, depthWrite: false, roughness: 0.18, metalness: 0.05,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const m = new THREE.InstancedMesh(decalGeo, mat, wall ? 90 : DECAL_N);
+  m.receiveShadow = true; m.frustumCulled = false; m.renderOrder = 1;
+  const m0 = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let k = 0; k < m.count; k++) { m.setMatrixAt(k, m0); m.setColorAt(k, new THREE.Color(1, 1, 1)); }
+  scene.add(m);
+  DECAL_SETS.push({ m, i: 0, wall });
+}
 const _q = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _s = new V3(), ZAXIS = new V3(0, 0, 1);
-function placeDecal(pos, normal, r, colHex, sy = 1) {
+const _dc = new THREE.Color();
+function placeDecal(pos, normal, r, wall, sy = 1) {
+  const set = DECAL_SETS[wall ? 4 + irand(0, 1) : irand(0, 3)];
   _q.setFromUnitVectors(ZAXIS, normal);
-  const rot = new THREE.Quaternion().setFromAxisAngle(ZAXIS, rand(0, TAU));
-  _q.multiply(rot);
+  if (!wall) _q.multiply(new THREE.Quaternion().setFromAxisAngle(ZAXIS, rand(0, TAU)));
   _s.set(r, r * sy, 1);
   _m4.compose(pos, _q, _s);
-  DECALS.setMatrixAt(decalIdx, _m4);
-  DECALS.setColorAt(decalIdx, new THREE.Color(colHex));
-  decalIdx = (decalIdx + 1) % DECAL_N;
-  DECALS.instanceMatrix.needsUpdate = true; DECALS.instanceColor.needsUpdate = true;
+  set.m.setMatrixAt(set.i, _m4);
+  const k = rand(0.82, 1.08);
+  set.m.setColorAt(set.i, _dc.setRGB(k, k * rand(0.9, 1), k * rand(0.9, 1)));
+  set.i = (set.i + 1) % set.m.count;
+  set.m.instanceMatrix.needsUpdate = true; set.m.instanceColor.needsUpdate = true;
 }
 function addDecal(x, z, r) {
   x = clamp(x, -STREET + 0.1, STREET - 0.1);
   const y = Math.abs(x) > WALK ? 0.145 : 0.015;
   const n = new V3(0, 1, elevD(z)).normalize();
-  placeDecal(M(x, y, z), n, r * rand(0.8, 1.2), choice(REDS), rand(0.6, 1));
+  placeDecal(M(x, y, z), n, r * rand(0.9, 1.4), false, rand(0.75, 1));
 }
 function addWallDecal(side, y, z, r) {
-  placeDecal(M(side * (STREET - 0.06), y, z), new V3(-side, 0, 0), r, choice(REDS), rand(1, 1.6));
+  placeDecal(M(side * (STREET - 0.06), y, z), new V3(-side, 0, 0), r * 1.3, true, 1);
 }
 // ---- インスタンス描画：トマトの山 ----
 const HEAP_N = 1800;
@@ -1105,6 +1164,65 @@ function addMsg(t, color = '#fff', life = 1.8, big = false) {
   if (G.msgs.length > 4) G.msgs.pop();
 }
 function addFloat(x, y, t, color) { G.floats.push({ x, y, t, color, life: 1 }); }
+// ---- 光る飛沫（3D）：はじける閃光・光る粒・周りを照らす一瞬の光 ----
+const glowTex = canvasTex(64, 64, (g, w, h) => {
+  const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.85)'); r.addColorStop(0.6, 'rgba(255,255,255,0.25)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, w, h);
+}, false);
+const SPLASH_COLS = [0xff3a18, 0xff5226, 0xff6a30, 0xe82a14, 0xffa060, 0xffd8a8];
+const DROPS = [], FLASHES = [], LIGHTS = [];
+for (let i = 0; i < 260; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff4020, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  sp.visible = false; scene.add(sp); DROPS.push({ sp, v: new V3(), life: 0, max: 1, size: 0.1 });
+}
+for (let i = 0; i < 14; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb070, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  sp.visible = false; scene.add(sp); FLASHES.push({ sp, life: 0, max: 0.3, size: 1 });
+}
+for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff6a30, 0, 9, 2); scene.add(l); LIGHTS.push({ l, life: 0, power: 0 }); }
+let dropI = 0, flashI = 0, lightI = 0;
+function splashFX(x, y, z, power = 1, withLight = true) {
+  const base = M(x, y, z, new V3());
+  const f = FLASHES[flashI = (flashI + 1) % FLASHES.length];
+  f.life = f.max = 0.3; f.size = 1.8 * power; f.sp.visible = true; f.sp.position.copy(base); f.sp.material.opacity = 1;
+  const n = Math.round(42 * power);
+  for (let i = 0; i < n; i++) {
+    const d = DROPS[dropI = (dropI + 1) % DROPS.length];
+    const a = rand(0, TAU), up = rand(0.15, 1), sp = rand(2.2, 6.5) * Math.sqrt(power);
+    d.v.set(Math.cos(a) * sp * (1 - up * 0.5), up * sp * 0.9 + 1, Math.sin(a) * sp * (1 - up * 0.5));
+    d.life = d.max = rand(0.45, 0.85); d.size = rand(0.08, 0.24) * (0.6 + power * 0.5);
+    d.sp.position.copy(base); d.sp.visible = true;
+    d.sp.material.color.setHex(choice(SPLASH_COLS));
+  }
+  if (withLight) {
+    const L = LIGHTS[lightI = (lightI + 1) % LIGHTS.length];
+    L.l.position.copy(base).add(_v3.set(0, 0.3, 0)); L.life = 0.3; L.power = 60 * power;
+  }
+}
+function updateSplashFX(dt) {
+  for (const f of FLASHES) {
+    if (f.life <= 0) continue;
+    f.life -= dt;
+    const k = 1 - Math.max(0, f.life) / f.max;
+    f.sp.scale.setScalar(f.size * (0.5 + k * 1.4)); f.sp.material.opacity = Math.max(0, 1 - k);
+    if (f.life <= 0) f.sp.visible = false;
+  }
+  for (const d of DROPS) {
+    if (d.life <= 0) continue;
+    d.life -= dt;
+    d.v.y -= 9.8 * dt;
+    d.sp.position.addScaledVector(d.v, dt);
+    const k = Math.max(0, d.life / d.max);
+    d.sp.scale.setScalar(d.size * (0.5 + 0.5 * k)); d.sp.material.opacity = Math.min(1, k * 1.6);
+    if (d.life <= 0) d.sp.visible = false;
+  }
+  for (const L of LIGHTS) {
+    if (L.life <= 0) { L.l.intensity = 0; continue; }
+    L.life -= dt;
+    L.l.intensity = L.power * Math.max(0, L.life / 0.3) ** 1.5;
+  }
+}
 function burst(x, y, n, size, colors, spread = 1, grav = 600) {
   for (let i = 0; i < n; i++) {
     const a = rand(0, TAU), sp = rand(60, 260) * spread;
@@ -1190,7 +1308,7 @@ function syncScene() {
   for (; k < PROJ_POOL.length; k++) PROJ_POOL[k].visible = false;
   if (G.heapDirty) rebuildHeaps();
   // 通りが赤く染まっていく
-  if (STREET_MAT) { const lv = G.level; STREET_MAT.color.setRGB(1, 1 - 0.62 * lv, 1 - 0.68 * lv); }
+  if (STREET_MAT) { const lv = G.level; STREET_MAT.color.setRGB(1, 1 - 0.3 * lv, 1 - 0.34 * lv); }
   // 太陽と影の範囲をプレイヤーに追従
   sun.position.copy(PP).addScaledVector(SUN_DIR, 70);
   sun.target.position.copy(PP).add(_v2.set(0, 0, -10));
@@ -1320,9 +1438,22 @@ function noiseSweep(dur, f0, f1, vol, q = 1.2, when = 0, type = 'bandpass') {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(f).connect(g).connect(A.master); src.start(t, rand(0, 1.5)); src.stop(t + dur + 0.05);
 }
+// 当たったときの音の芯：ドン（低音）＋ベチャッ（湿った音）＋シャーッ（飛び散り）＋雫のパラパラ
+function splatCore(v) {
+  tone(95, 0.2, 0.9 * v, 'sine', 36);
+  noiseHit(0.28, 1500, 0.95 * v, 'lowpass', 0.8);
+  noiseHit(0.12, 600, 0.6 * v, 'lowpass', 2, 0.01);
+  noiseSweep(0.38, 4600, 650, 0.5 * v, 1.2, 0.01, 'bandpass');
+  for (let i = 0; i < 7; i++) noiseHit(0.035, rand(2500, 6500), 0.2 * v * rand(0.5, 1), 'bandpass', 3, 0.06 + rand(0, 0.35));
+}
 const SYNTH = {
   windup() { noiseSweep(0.3, 500, 1400, 0.12, 0.9); noiseHit(0.08, 300, 0.08, 'lowpass', 1, 0.12); },
-  splat(v = 1) { noiseHit(0.18, 1100, 0.5 * v); tone(170, 0.1, 0.25 * v, 'sine', 50); },
+  splat(v = 0.6) { splatCore(v); },
+  hit() {
+    // 自分のトマトが命中：派手なベチャッ＋きらっ
+    splatCore(1);
+    tone(1568, 0.25, 0.08, 'triangle', null, 0.03); tone(2093, 0.32, 0.07, 'triangle', null, 0.08); tone(2637, 0.35, 0.05, 'triangle', null, 0.13);
+  },
   throw() {
     // 腕を振り抜く「ビュンッ」
     noiseSweep(0.32, 380, 3200, 0.55, 1.6);
@@ -1333,7 +1464,12 @@ const SYNTH = {
     noiseSweep(0.5, 2400, 600, 0.12, 4, 0.12);
   },
   whiz() { noiseHit(0.22, 3200, 0.08, 'bandpass', 4); },
-  hitme() { noiseHit(0.35, 900, 0.9); noiseHit(0.25, 2500, 0.3, 'bandpass', 1); tone(120, 0.2, 0.45, 'sine', 40); },
+  hitme() {
+    // 自分に命中：重い衝撃＋ベチャッ
+    splatCore(1.15);
+    tone(62, 0.4, 0.7, 'sine', 30);
+    noiseSweep(0.3, 300, 2200, 0.3, 1, 0, 'bandpass');
+  },
   cannon() { tone(80, 1.2, 1.0, 'sine', 25); noiseHit(1.4, 500, 1.0, 'lowpass', 0.5); noiseHit(0.15, 4000, 0.4, 'highpass'); },
   horn() { for (const w of [0, 0.45]) { tone(311, 0.35, 0.1, 'sawtooth', null, w); tone(392, 0.35, 0.1, 'sawtooth', null, w); } },
   foul() { tone(2600, 0.12, 0.12, 'square'); tone(2600, 0.3, 0.12, 'square', null, 0.16); },
@@ -1351,7 +1487,7 @@ const SYNTH = {
 
 // ---- 効果音とBGMはゲーム開始前に音声データにしておく（スマホで途切れないように） ----
 const SND = {};
-const SFX_LIST = { windup: 0.45, throw: 0.75, splat: 0.3, whiz: 0.3, hitme: 0.45, cannon: 1.6, horn: 0.9, foul: 0.5, pick: 0.25, step: 0.1, beep: 0.2, bump: 0.6 };
+const SFX_LIST = { windup: 0.45, throw: 0.75, splat: 0.55, hit: 0.6, whiz: 0.3, hitme: 0.7, cannon: 1.6, horn: 0.9, foul: 0.5, pick: 0.25, step: 0.1, beep: 0.2, bump: 0.6 };
 let soundReady = false;
 async function renderOffline(dur, fn, musicBus = false) {
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -1739,10 +1875,10 @@ function hitPerson(per, pr) {
   const rel = per.z - cam.z;
   const sp = toScreenSafe(per.x, 1.35 * per.hgt, per.z);
   if (per.h) addBlot(per.h);
-  if (rel > 0.5) burst(sp.x, sp.y, pr.kind === 'player' ? 14 : 5, Math.max(2, sp.s * 0.06), SPLASH, Math.min(1.2, sp.s / 60));
+  if (rel > 0.5 && rel < 60) splashFX(per.x, 1.35 * per.hgt, per.z, pr.kind === 'player' ? 1.25 : 0.45, pr.kind === 'player');
   addDecal(per.x + rand(-0.4, 0.4), per.z + rand(-0.3, 0.3), rand(0.2, 0.45));
-  if (pr.kind !== 'player') { if (rel < 15 && rel > 0) sfx.splat(0.12); return; }
-  sfx.splat(clamp(1.3 - rel / 40, 0.35, 1));
+  if (pr.kind !== 'player') { if (rel < 15 && rel > 0) sfx.splat(0.15); return; }
+  sfx.hit(clamp(1.4 - rel / 40, 0.45, 1));
   if (pr.foul) { addFloat(sp.x, sp.y - 20, tr('float.foul'), '#ffd54a'); return; }
   G.hits++;
   G.combo++; G.comboT = 2.6; G.maxCombo = Math.max(G.maxCombo, G.combo);
@@ -1759,6 +1895,7 @@ function getHit(pr) {
   if (me.blots.length > 14) me.blots.shift();
   const P = toScreenSafe(pl.x + rand(-0.1, 0.1), rand(1.2, 1.7), pl.z);
   addBlot(PLAYER_H, true);
+  splashFX(pl.x, 1.45, pl.z - 0.05, 1.35, true);
   const ix = P.x, iy = P.y;
   for (let i = 0; i < 45; i++) {
     const a = rand(0, TAU), sp = rand(150, 700);
@@ -1803,6 +1940,7 @@ function update(dt) {
   updateProjs(dt);
   updateEffects(dt);
   updateBlots(dt);
+  updateSplashFX(dt);
 }
 function idleCamera(dt) {
   // タイトル画面ではゆっくり通りを進む
@@ -2065,6 +2203,7 @@ function land(pr) {
   if (pr.kind === 'enemy') {
     if (inPlay() && Math.hypot(pl.x - pr.tx, pl.z - pr.tz) < 0.72) { getHit(pr); return; }
     addDecal(pr.tx, pr.tz + 0.3, rand(0.2, 0.4));
+    splashFX(pr.tx, 0.1, pr.tz + 0.3, 0.45, false);
     if (inPlay()) sfx.whiz();
     return;
   }
@@ -2073,8 +2212,8 @@ function land(pr) {
     if (pr.y > 0 && pr.y < 15) addWallDecal(pr.wall, pr.y, pr.z, rand(0.25, 0.5));
   } else addDecal(pr.x, pr.z, rand(0.2, 0.45));
   const P = toScreenSafe(pr.x, pr.y, pr.z);
-  if (pr.z - cam.z > 0.5) burst(P.x, P.y, 6, Math.max(2, P.s * 0.05), SPLASH, Math.min(1, P.s / 60));
-  if (pr.kind === 'player') { sfx.splat(0.3); G.combo = 0; }
+  if (pr.z - cam.z > 0.5 && pr.z - cam.z < 60) splashFX(pr.x, Math.max(0.1, pr.y), pr.z, pr.kind === 'player' ? 0.8 : 0.35, pr.kind === 'player');
+  if (pr.kind === 'player') { sfx.splat(0.55); G.combo = 0; }
   G.level = Math.min(1, G.level + 0.0015);
 }
 function updateEffects(dt) {

@@ -13,6 +13,8 @@ const MAX_AMMO = 1;         // トマトは1個しか持てない
 const FIRE_INTERVAL = 0.28;
 const PICK_R = 1.1;
 const CROUCH_TIME = 0.5;    // しゃがんで拾う時間
+const THROW_T = 0.62;        // 投げる動作の長さ（振りかぶり→リリース→振り抜き）
+const RELEASE = 0.55;        // 動作のこの割合でトマトが手から離れる
 const COUNTDOWN = 3;
 const BATTLE_DUR = 60;
 const CEASE_DUR = 3.5;
@@ -787,6 +789,24 @@ function updateBlots(dt) {
   }
   for (let i = ACTIVE_BLOTS.length - 1; i >= 0; i--) if (ACTIVE_BLOTS[i].dead) ACTIVE_BLOTS.splice(i, 1);
 }
+// 腕の向きを方向ベクトルで指定する（肩と肘のクォータニオンを計算）
+const DOWN = new V3(0, -1, 0), _qi = new THREE.Quaternion(), _vf = new V3();
+const dv = (x, y, z) => new V3(x, y, z).normalize();
+const ARM_REST_U = dv(-0.08, -1, 0.05), ARM_REST_F = dv(-0.05, -0.95, 0.3);
+const R_WIND_U = dv(-0.85, 0.3, -0.45), R_WIND_F = dv(-0.2, 0.85, -0.55);    // 振りかぶり：肘を張って前腕を立てる
+const R_TOP_U = dv(-0.45, 0.9, -0.05), R_TOP_F = dv(-0.25, 0.75, 0.6);        // 頭上を通過
+const R_REL_U = dv(-0.2, 0.45, 0.87), R_REL_F = dv(-0.1, 0.2, 0.97);          // リリース：前へ腕を伸ばす
+const R_FOL_U = dv(0.35, -0.55, 0.75), R_FOL_F = dv(0.55, -0.7, 0.45);        // 振り抜き：体の前を斜め下へ
+const L_REST_U = dv(0.08, -1, 0.05), L_REST_F = dv(0.05, -0.95, 0.3);
+const L_WIND_U = dv(0.25, 0.2, 0.95), L_WIND_F = dv(0.2, 0.25, 0.95);         // 左腕で目標を指す
+const L_REL_U = dv(0.45, -0.8, -0.25), L_REL_F = dv(0.3, -0.5, 0.75);         // 投げる瞬間に引き付ける
+const blendDir = (a, b, t) => new V3().copy(a).lerp(b, t).normalize();
+function aimArm(a, u, f) {
+  a.sh.quaternion.setFromUnitVectors(DOWN, u);
+  _qi.copy(a.sh.quaternion).invert();
+  _vf.copy(f).applyQuaternion(_qi).normalize();
+  a.el.quaternion.setFromUnitVectors(DOWN, _vf);
+}
 // ポーズ：kind = stand / run / throw / cheer / crouch
 function poseHuman(h, kind, t, amt = 1, sub = 0) {
   const L = h.legs, A = h.arms;
@@ -809,8 +829,8 @@ function poseHuman(h, kind, t, amt = 1, sub = 0) {
     h.body.position.y = -0.38;
     for (let i = 0; i < 2; i++) { L[i].hip.rotation.x = -1.35; L[i].hip.rotation.z = (i ? 1 : -1) * 0.25; L[i].knee.rotation.x = 2.1; L[i].foot.rotation.x = -0.7; }
     h.spine.rotation.x = 0.55;
-    A[1].sh.rotation.x = -0.55; A[1].el.rotation.x = -0.15;
-    A[0].sh.rotation.x = -0.2; A[0].el.rotation.x = -0.9;
+    A[0].sh.rotation.x = -0.55; A[0].el.rotation.x = -0.15;
+    A[1].sh.rotation.x = -0.2; A[1].el.rotation.x = -0.9;
   } else {
     // 立ち（体重移動の揺れ）
     const sway = Math.sin(t * 0.8) * 0.04;
@@ -827,11 +847,26 @@ function poseHuman(h, kind, t, amt = 1, sub = 0) {
       h.body.position.y = Math.abs(Math.sin(t * 4)) * 0.12;
     }
     if (kind === 'throw') {
-      // sub: 0=振りかぶり → 1=リリース
-      A[1].sh.rotation.x = lerp(-3.3, -1.5, sub); A[1].el.rotation.x = lerp(-1.4, -0.1, sub);
-      A[0].sh.rotation.x = lerp(-0.8, 0.4, sub); A[0].el.rotation.x = -0.6;
-      h.spine.rotation.y = lerp(-0.35, 0.3, sub); h.spine.rotation.x = lerp(-0.1, 0.15, sub);
-      L[0].hip.rotation.x = -0.3; L[1].hip.rotation.x = 0.25;
+      // 右投げのオーバーハンド：振りかぶり(0〜0.45) → 腕を振り下ろしてリリース(〜0.75) → 振り抜き
+      const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+      const w = sm(0, 0.45, sub), r = sm(0.45, 0.72, sub), f = sm(0.72, 1, sub);
+      const R = A[0], Lh = A[1];   // A[0] が右腕（体の -X 側）
+      // 上腕・前腕の向きをキーポーズで指定して補間（体の座標：-X=右、+Y=上、+Z=前）
+      const m = sm(0.45, 0.6, sub), r2 = sm(0.6, 0.72, sub);
+      let u, fa;
+      if (sub < 0.45) { u = blendDir(ARM_REST_U, R_WIND_U, w); fa = blendDir(ARM_REST_F, R_WIND_F, w); }
+      else if (sub < 0.6) { u = blendDir(R_WIND_U, R_TOP_U, m); fa = blendDir(R_WIND_F, R_TOP_F, m); }
+      else if (sub < 0.72) { u = blendDir(R_TOP_U, R_REL_U, r2); fa = blendDir(R_TOP_F, R_REL_F, r2); }
+      else { u = blendDir(R_REL_U, R_FOL_U, f); fa = blendDir(R_REL_F, R_FOL_F, f); }
+      aimArm(R, u, fa);
+      if (sub < 0.45) aimArm(Lh, blendDir(L_REST_U, L_WIND_U, w), blendDir(L_REST_F, L_WIND_F, w));
+      else aimArm(Lh, blendDir(L_WIND_U, L_REL_U, r), blendDir(L_WIND_F, L_REL_F, r));
+      h.spine.rotation.y = lerp(0, -0.65, w) + 1.15 * r * 0.95;
+      h.spine.rotation.x = -0.12 * w * (1 - r) + 0.42 * r - 0.12 * f;
+      h.pelvis.rotation.y = -0.25 * w * (1 - r) + 0.3 * r;
+      L[1].hip.rotation.x = lerp(0, -0.55, Math.max(w * 0.6, r)); L[1].knee.rotation.x = 0.25 * r;
+      L[0].hip.rotation.x = 0.35 * r; L[0].knee.rotation.x = 0.35 * w + 0.15 * r;
+      h.body.position.y = -0.04 * r;
     }
   }
 }
@@ -1084,11 +1119,12 @@ function personPose(p, h) {
   let kind = 'stand', t = p.bob, amt = 1, sub = 0;
   if (p.crouchT > 0) kind = 'crouch';
   else if (cheer) kind = 'cheer';
-  else if (p.throwAnim > 0) { kind = 'throw'; sub = clamp(1 - p.throwAnim / 0.35, 0, 1); }
+  else if (p.throwAnim > 0) { kind = 'throw'; sub = clamp(1 - p.throwAnim / THROW_T, 0, 1); }
   else if (p.moving) { kind = 'run'; t = p.bob * 1.3; amt = 0.7; }
   poseHuman(h, kind, t, amt, sub);
   if (p.hitT > 0) { h.spine.rotation.x -= Math.sin(p.hitT * 12) * 0.25; }
-  h.arms[1].tomato.visible = (kind === 'throw' && sub < 0.55) || (kind === 'crouch' && p.crouchT < 0.2);
+  h.arms[0].tomato.visible = (kind === 'throw' && sub < RELEASE) || (kind === 'crouch' && p.crouchT < 0.2);
+  h.arms[1].tomato.visible = false;
 }
 function syncPerson(p, baseY, show, full = true) {
   if (!show || !full) { if (p.h) p.h.root.visible = false; if (show) midAdd(p, baseY); return; }
@@ -1116,11 +1152,12 @@ function syncScene() {
     H_.root.rotation.y = Math.atan2(curveD(pl.z), -1) + G.vel.x * -0.04;
     const speed = Math.hypot(G.vel.x, G.vel.z), run = Math.min(1, speed / 4);
     if (G.crouch > 0) poseHuman(H_, 'crouch', G.t);
-    else if (G.throwAnim > 0) poseHuman(H_, 'throw', G.t, 1, clamp(1 - G.throwAnim / 0.25, 0, 1));
+    else if (G.throwAnim > 0) poseHuman(H_, 'throw', G.t, 1, clamp(1 - G.throwAnim / THROW_T, 0, 1));
     else if (run > 0.15) poseHuman(H_, 'run', G.runPhase, run);
     else poseHuman(H_, phase === 'cease' ? 'cheer' : 'stand', G.t);
     if (G.stun > 0) H_.spine.rotation.z = Math.sin(G.t * 9) * 0.2;
-    H_.arms[1].tomato.visible = G.ammo > 0 && !(G.throwAnim > 0 && G.throwAnim < 0.13);
+    H_.arms[0].tomato.visible = G.ammo > 0 || (G.throwAnim > 0 && 1 - G.throwAnim / THROW_T < RELEASE);
+    H_.arms[1].tomato.visible = false;
     if (Math.abs(G.me.stain - (G.me.lastStain || -1)) > 0.02) { G.me.lastStain = G.me.stain; setShirtColor(H_, tcol(mixArr(PLAYER_LOOK.shirt, STAIN, Math.min(0.85, G.me.stain)))); }
   }
   // 群衆
@@ -1562,13 +1599,18 @@ function doThrow() {
     if (G.noAmmoT <= 0) { addMsg('トマトがない！ トマトの山に近づくとしゃがんで拾える', '#fff', 1.6); G.noAmmoT = 1.2; }
     return;
   }
+  if (G.throwAnim > 0) return;
   G.ammo--; G.thrown++;
-  G.throwAnim = 0.25;
+  G.throwAnim = THROW_T; G.releasePending = true;
+}
+// 腕を振り下ろした瞬間にトマトが手から離れる
+function releaseThrow() {
+  G.releasePending = false;
   const foul = phase === 'cease';
   if (foul) { G.fouls++; sfx.foul(); addMsg('反則！ 号砲の後に投げた！', '#ffd54a', 2); }
   const target = pickTarget(G.aim.x, G.aim.y);
   const tp = target ? { x: target.x, y: 1.3, z: target.z } : rayWorld(G.aim.x, G.aim.y);
-  const s = { x: pl.x + 0.3, y: 1.85, z: pl.z + 0.2 };
+  const s = { x: pl.x + 0.22, y: 2.05, z: pl.z + 0.35 };
   const dist = Math.hypot(tp.x - s.x, tp.z - s.z);
   G.projs.push({ kind: 'player', sx: s.x, sy: s.y, sz: s.z, tx: tp.x, ty: tp.y, tz: tp.z, x: s.x, y: s.y, z: s.z,
     t: 0, dur: 0.2 + dist * 0.017, arc: 0.3 + dist * 0.035, target, whole: false, wall: tp.wall, spin: rand(0, 6), foul });
@@ -1729,7 +1771,7 @@ function updatePlayer(dt) {
   { const nh = G.heaps.filter((h) => h.n > 0 && h.z > cam.z - 2); if (nh.length !== G.heaps.length) G.heapDirty = true; G.heaps = nh; }
   // 押しっぱなしで連投
   G.fireT -= dt; G.noAmmoT -= dt;
-  if (G.throwAnim > 0) G.throwAnim -= dt;
+  if (G.throwAnim > 0) { G.throwAnim -= dt; if (G.releasePending && 1 - G.throwAnim / THROW_T >= RELEASE) releaseThrow(); }
   if (G.holding && inPlay() && G.fireT <= 0 && G.crouch <= 0) { doThrow(); G.fireT = FIRE_INTERVAL; }
   if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
 }
@@ -1754,7 +1796,14 @@ function updatePersons(dt) {
     p.x += dx; p.z += dz;
     p.moving = Math.abs(dx) + Math.abs(dz) > dt * 0.6;
     p.bob += dt * p.bobSp * (p.moving ? 1.4 : 1);
-    if (p.throwAnim > 0) p.throwAnim -= dt;
+    if (p.throwAnim > 0) {
+      p.throwAnim -= dt;
+      if (p.release && 1 - p.throwAnim / THROW_T >= RELEASE) {
+        if (p.release === 'me' && inPlay()) enemyThrow(p.x - 0.2, 2.0, p.z - 0.2);
+        else if (p.z - cam.z > 0) ambientThrow(p);
+        p.release = null;
+      }
+    }
     if (p.hitT > 0) p.hitT -= dt;
     if (rel < -8 || rel > 75) continue;
     p.throwT -= dt * (passive ? 0.8 : 1 + prog * 1.3);
@@ -1769,9 +1818,7 @@ function updatePersons(dt) {
     if (p.crouchT > 0) {
       p.crouchT -= dt;
       if (p.crouchT <= 0) {
-        p.throwAnim = 0.35;
-        if (p.pending === 'me' && inPlay()) enemyThrow(p.x + 0.3, 1.9, p.z);
-        else if (p.z - cam.z > 0) ambientThrow(p);
+        p.throwAnim = THROW_T; p.release = p.pending;
         p.pending = null;
       }
     }
@@ -1827,10 +1874,10 @@ function updateTrucks(dt) {
       for (let i = 0; i < 3; i++) addDecal(t.x + rand(-1.6, 1.6), t.z + rand(8, 10), rand(0.4, 0.9));
       G.level = Math.min(1, G.level + 0.01);
     }
-    t.riders.forEach((r, i) => { r.bob += dt * 6; r.throwAnim -= dt; r.x = t.x - 0.8 + i * 0.8; r.z = t.z + 4.5; r.goggles = true; });
+    t.riders.forEach((r, i) => { r.bob += dt * 6; if (r.throwAnim > 0) { r.throwAnim -= dt; if (r.release && 1 - r.throwAnim / THROW_T >= RELEASE) { if (phase === 'battle') enemyThrow(r.x, 4.6, r.z); r.release = null; } } r.x = t.x - 0.8 + i * 0.8; r.z = t.z + 4.5; r.goggles = true; });
     if (phase === 'battle' && rel < 30 && rel > 3) {
       t.throwT -= dt;
-      if (t.throwT <= 0) { t.throwT = rand(0.6, 1.3); const r = choice(t.riders); r.throwAnim = 0.35; enemyThrow(r.x, 4.3, r.z); }
+      if (t.throwT <= 0) { t.throwT = rand(0.6, 1.3); const r = choice(t.riders); if (!(r.throwAnim > 0)) { r.throwAnim = THROW_T; r.release = 'truck'; } }
     }
     if (inPlay() && !t.hitDone && pl.z > t.z - 0.5 && pl.z < t.z + 9.3 && Math.abs(pl.x - t.x) < 1.75) {
       t.hitDone = true;
@@ -1958,14 +2005,18 @@ function drawHUD() {
   text(remain.toFixed(1) + '秒', 120, 38, 30, remain < 10 ? '#ff7b6b' : '#fff', 'center', null);
   ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(26, 60, 186, 7);
   ctx.fillStyle = '#e8291c'; ctx.fillRect(26, 60, 186 * (el / BATTLE_DUR), 7);
-  // 通りの現在地
-  ctx.fillStyle = 'rgba(0,0,0,.4)'; rrect(250, 18, 340, 40, 12); ctx.fill();
-  text('Calle del Cid', 262, 30, 12, '#fff', 'left', null);
-  text('Plaza ⛪', 578, 30, 12, '#fff', 'right', null);
-  ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(264, 44, 312, 5);
-  const mk = 264 + 312 * clamp(pl.z / (LEN - 10), 0, 1);
-  ctx.fillStyle = '#e8291c'; ctx.fillRect(264, 44, mk - 264, 5);
-  circle(mk, 46.5, 7, '#ffe14d');
+  // 通りの現在地（右上のスコアの下に小さく）
+  {
+    const x0 = W - 330, y0 = 82, w = 270;
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; rrect(x0, y0, w, 22, 11); ctx.fill();
+    text('現在地', x0 + 10, y0 + 11, 11, '#fff', 'left', null);
+    text('⛪', x0 + w - 10, y0 + 11, 12, '#fff', 'right', null);
+    const bx = x0 + 52, bw = w - 82;
+    ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(bx, y0 + 9, bw, 4);
+    const mk = bx + bw * clamp(pl.z / (LEN - 10), 0, 1);
+    ctx.fillStyle = '#e8291c'; ctx.fillRect(bx, y0 + 9, mk - bx, 4);
+    circle(mk, y0 + 11, 5, '#ffe14d');
+  }
   // スコア
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(W - 330, 12, 270, 64, 14); ctx.fill();
   text('当てた', W - 300, 30, 14, '#fff', 'center', null);
@@ -1974,7 +2025,7 @@ function drawHUD() {
   text(String(G.received), W - 210, 56, 30, '#ffb3a8', 'center', null);
   text('合計', W - 115, 30, 14, '#fff', 'center', null);
   text(String(score()), W - 115, 56, 30, '#fff', 'center', null);
-  if (G.combo > 1) text(`コンボ ×${G.combo}`, W - 195, 96, 20, '#ffe14d');
+  if (G.combo > 1) text(`コンボ ×${G.combo}`, W - 195, 124, 20, '#ffe14d');
   // 弾数
   const ay = isTouch ? 84 : H - 62;
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 250, 48, 14); ctx.fill();
@@ -2028,17 +2079,18 @@ initWorldOnce();
 newWorld();
 cam.z = 2; cam.eye = 2.2;
 try { updateBest(JSON.parse(localStorage.getItem('tomatina-best3') || 'null')); } catch (e) { /* noop */ }
+const TEST = { paused: false };
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  update(dt);
+  if (!TEST.paused) update(dt);
   updateMusic();
   draw();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 // テスト用フック
-window.__tomatina = { get G() { return G; }, get phase() { return phase; }, cam, pl, startCountdown, renderer, scene, keys,
+window.__tomatina = { get G() { return G; }, get phase() { return phase; }, cam, pl, startCountdown, renderer, scene, keys, TEST, THROW_T, get PLAYER_H() { return PLAYER_H; },
   step(sec) { for (let t = 0; t < sec; t += 1 / 30) update(1 / 30); },
   bench(n = 30) { const t0 = performance.now(); for (let i = 0; i < n; i++) { update(1 / 60); syncScene(); } return (performance.now() - t0) / n; } };

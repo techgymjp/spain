@@ -963,19 +963,26 @@ function poseHuman(h, kind, t, amt = 1, sub = 0) {
 }
 // ================= カメラ（通りの座標で管理） =================
 const cam = { x: 0, z: 0, eye: 1.6 };
-const pl = { x: 0, z: 0 };
+// yaw：プレイヤーの向き（0＝通りの奥、正＝右へ回る）。nazka と同じく、右側のスワイプで向きを変える
+const pl = { x: 0, z: 0, yaw: 0 };
 const CAM_BACK = 3.6, CAM_SIDE = 0.85, CAM_H = 2.05;
+// カメラの向き（タイトル画面などでは通りの奥向き）
+const camDir = { s: 0, c: 1 };
+// カメラから見た前方向の距離（後ろはマイナス）
+const viewRel = (x, z) => (x - cam.x) * camDir.s + (z - cam.z) * camDir.c;
 function followCam() {
-  cam.z = pl.z - CAM_BACK;
-  { const lim = cam.z > LEN ? PX - 0.5 : STREET - 0.4; cam.x = clamp(pl.x + CAM_SIDE, -lim, lim); }
+  const S = Math.sin(pl.yaw), C = Math.cos(pl.yaw);
+  camDir.s = S; camDir.c = C;
+  cam.z = clamp(pl.z - C * CAM_BACK - S * CAM_SIDE, 0.5, PZ1 - 0.6);
+  { const lim = cam.z > LEN ? PX - 0.5 : STREET - 0.4; cam.x = clamp(pl.x - S * CAM_BACK + C * CAM_SIDE, -lim, lim); }
   cam.eye = CAM_H + Math.sin(G.runPhase * 2) * 0.03 * Math.min(1, Math.hypot(G.vel.x, G.vel.z) / 4);
 }
 const _v1 = new V3(), _v2 = new V3(), _v3 = new V3();
 function placeCamera() {
   M(cam.x, cam.eye, cam.z, camera.position);
   if (G && G.shake > 0) camera.position.add(_v1.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(G.shake * 0.12));
-  fwdAt(cam.z, _v2);
-  _v3.copy(camera.position).addScaledVector(_v2, 12); _v3.y -= 1.35;
+  M(cam.x + camDir.s * 12, cam.eye - 1.35, cam.z + camDir.c * 12, _v3);
+  if (G && G.shake > 0) _v3.add(_v1);
   camera.lookAt(_v3);
   camera.updateMatrixWorld();
 }
@@ -1270,7 +1277,7 @@ function newWorld() {
     persons: [], projs: [], heaps: [], fx: [], drops: [], floats: [], particles: [], heapDirty: true,
     trucks: [], truckPlan: [9, 20, 31, 42, 52], level: 0.1, msgs: [], shake: 0, flash: 0, hurt: 0, lastCount: -1,
   };
-  cam.x = 0; cam.z = 0; cam.eye = 1.6;
+  cam.x = 0; cam.z = 0; cam.eye = 1.6; pl.yaw = 0; camDir.s = 0; camDir.c = 1;
   pl.x = 0; pl.z = 4;
   G.me = { kind: 'me', x: 0, z: 4, stain: 0, blots: [] };
   PLAYER_H.blots.clear(); for (const b of ACTIVE_BLOTS) b.dead = true; ACTIVE_BLOTS.length = 0;
@@ -1452,7 +1459,7 @@ function syncScene() {
   H_.root.visible = inGame;
   if (inGame) {
     H_.root.position.copy(PP);
-    H_.root.rotation.y = Math.atan2(curveD(pl.z), -1) + G.vel.x * -0.04;
+    H_.root.rotation.y = Math.atan2(curveD(pl.z), -1) - pl.yaw + (G.vel.x * Math.cos(pl.yaw) - G.vel.z * Math.sin(pl.yaw)) * -0.04;
     const speed = Math.hypot(G.vel.x, G.vel.z), run = Math.min(1, speed / 4);
     if (G.crouch > 0) poseHuman(H_, 'crouch', G.t);
     else if (G.throwAnim > 0) poseHuman(H_, 'throw', G.t, 1, clamp(1 - G.throwAnim / THROW_T, 0, 1));
@@ -1464,10 +1471,9 @@ function syncScene() {
     if (Math.abs(G.me.stain - (G.me.lastStain || -1)) > 0.02) { G.me.lastStain = G.me.stain; setShirtColor(H_, tcol(mixArr(PLAYER_LOOK.shirt, STAIN, Math.min(0.85, G.me.stain)))); }
   }
   // 群衆
-  const lo = cam.z - 1, hi = cam.z + 75;
   midBegin();
-  for (const p of G.persons) syncPerson(p, 0, p.z > lo && p.z < hi && p.z - cam.z > 1.0, p.z - cam.z < 24);
-  for (const p of SPECT) syncPerson(p, p.baseY, p.z > lo && p.z < cam.z + 60, p.z - cam.z < 30);
+  for (const p of G.persons) { const r = viewRel(p.x, p.z); syncPerson(p, 0, r > 1.0 && r < 75, r < 24); }
+  for (const p of SPECT) { const r = viewRel(p.x, p.z); syncPerson(p, p.baseY, r > -1 && r < 60, r < 30); }
   midEnd();
   syncFillers();
   // トラック
@@ -1809,7 +1815,7 @@ function startRules() { initAudio(); phase = 'rules'; showScreen('rules'); music
 function goTop() {
   setPaused(false);
   newWorld();
-  phase = 'title'; cam.z = 2; cam.eye = 2.2;
+  phase = 'title'; cam.z = 2; cam.eye = 2.2; pl.yaw = 0; camDir.s = 0; camDir.c = 1;
   showScreen('title');
   $('touch').classList.add('hidden'); $('pauseBtn').classList.add('hidden');
   setCrowd(0.03); musicOn(false);
@@ -1959,6 +1965,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // ---- 入力（PC：マウス／スマホ：nazka と同じく 左45%＝移動スティック、右＝スワイプで照準、右下＝投げるボタン） ----
 const joyEl = $('joy'), knob = $('knob');
 const STICK_R = 55;
+const TURN_SWIPE = 0.006;   // 横スワイプ 1px あたりの回転（ラジアン）
+const TURN_SPEED = 2.4;     // キー・画面端での回転の速さ（ラジアン/秒）
 canvas.addEventListener('pointerdown', (e) => {
   initAudio();
   if (e.pointerType === 'touch') {
@@ -1992,7 +2000,8 @@ canvas.addEventListener('pointermove', (e) => {
   if (e.pointerId === aimPointer) {
     const r = canvas.getBoundingClientRect();
     const k = (W / r.width) * AIM_SENS;
-    G.aim.x = clamp(G.aim.x + (e.clientX - aimLast.x) * k, 20, W - 20);
+    // 横のスワイプはプレイヤーごと向きを変える（nazka と同じ）。縦は照準の上下
+    if (inPlay() && G.stun <= 0 && G.crouch <= 0) pl.yaw += (e.clientX - aimLast.x) * TURN_SWIPE;
     G.aim.y = clamp(G.aim.y + (e.clientY - aimLast.y) * k, 20, H - 20);
     aimLast = { x: e.clientX, y: e.clientY };
     return;
@@ -2114,7 +2123,7 @@ function pickTarget(sx, sy) {
   const ray = aimRay(sx, sy);
   let best = null, bestT = 1e9;
   for (const p of G.persons) {
-    const rel = p.z - cam.z;
+    const rel = viewRel(p.x, p.z);
     if (rel < 1.2 || rel > 60) continue;
     M(p.x, 0.1, p.z, _pa); M(p.x, 1.85 * p.hgt, p.z, _pb);
     const d2 = ray.distanceSqToSegment(_pa, _pb, _pr, _ps);
@@ -2129,6 +2138,7 @@ function rayWorld(sx, sy) {
     const z = -_pr.z, x = _pr.x - curveX(z), y = _pr.y - elev(z);
     if (y <= 0) return { x: clamp(x, -STREET, STREET), y: 0, z, wall: 0 };
     if (z >= PZ1) return { x, y: 0, z: PZ1 - 0.3, wall: 0 };
+    if (z <= 0.5) return { x, y: 0, z: 0.8, wall: 0 };
     const wx = z > LEN ? PX : STREET;
     if (Math.abs(x) >= wx) return { x: Math.sign(x) * wx, y, z, wall: Math.sign(x) };
   }
@@ -2155,7 +2165,8 @@ function releaseThrow() {
   if (foul) { G.fouls++; sfx.foul(); addMsg(tr('msg.foulAfter'), '#ffd54a', 2); }
   const target = pickTarget(G.aim.x, G.aim.y);
   const tp = target ? { x: target.x, y: 1.3, z: target.z } : rayWorld(G.aim.x, G.aim.y);
-  const s = { x: pl.x + 0.22, y: 2.05, z: pl.z + 0.35 };
+  const S = Math.sin(pl.yaw), C = Math.cos(pl.yaw);
+  const s = { x: pl.x + 0.22 * C + 0.35 * S, y: 2.05, z: pl.z - 0.22 * S + 0.35 * C };
   const dist = Math.hypot(tp.x - s.x, tp.z - s.z);
   G.projs.push({ kind: 'player', sx: s.x, sy: s.y, sz: s.z, tx: tp.x, ty: tp.y, tz: tp.z, x: s.x, y: s.y, z: s.z,
     t: 0, dur: 0.2 + dist * 0.017, arc: 0.3 + dist * 0.035, target, whole: false, wall: tp.wall, spin: rand(0, 6), foul });
@@ -2172,7 +2183,7 @@ function enemyThrow(fx, fy, fz) {
     t: 0, dur, arc: 0.4 + dist * 0.04, spin: rand(0, 6), whole: false });
 }
 function ambientThrow(from) {
-  const cands = G.persons.filter((p) => p !== from && Math.abs(p.z - from.z) < 14 && p.z - cam.z > 0.8);
+  const cands = G.persons.filter((p) => p !== from && Math.abs(p.z - from.z) < 14 && viewRel(p.x, p.z) > 0.8);
   if (!cands.length) return;
   const to = choice(cands);
   G.projs.push({ kind: 'amb', sx: from.x, sy: 1.9, sz: from.z, tx: to.x, ty: 1.3, tz: to.z, x: from.x, y: 1.9, z: from.z,
@@ -2183,7 +2194,7 @@ function hitPerson(per, pr) {
   per.hitT = 0.5;
   per.blots.push({ dx: rand(-0.17, 0.17), dy: rand(1.02, 1.42), r: rand(0.06, 0.12) });
   if (per.blots.length > 10) per.blots.shift();
-  const rel = per.z - cam.z;
+  const rel = viewRel(per.x, per.z);
   const sp = toScreenSafe(per.x, 1.35 * per.hgt, per.z);
   if (per.h) addBlot(per.h);
   if (rel > 0.5 && rel < 60) splashFX(per.x, 1.35 * per.hgt, per.z, pr.kind === 'player' ? 1.25 : 0.45, pr.kind === 'player');
@@ -2247,6 +2258,7 @@ function update(dt) {
 }
 function idleCamera(dt) {
   // タイトル画面ではゆっくり通りを進む
+  camDir.s = 0; camDir.c = 1;
   cam.z += dt * 1.2;
   if (cam.z > LEN - 60) cam.z = 0;
   cam.x = Math.sin(G.t * 0.2) * 1.2;
@@ -2254,30 +2266,37 @@ function idleCamera(dt) {
 }
 function updatePlayer(dt) {
   let mx = 0, mz = 0;
-  if (keys.a || keys.arrowleft) mx -= 1;
-  if (keys.d || keys.arrowright) mx += 1;
+  if (keys.a) mx -= 1;
+  if (keys.d) mx += 1;
+  // 向きを変える：PC は ←→ キー、またはマウスの照準を画面の端に寄せる（スマホは右側の横スワイプ）
+  let turn = (keys.arrowright || keys.e ? 1 : 0) - (keys.arrowleft || keys.q ? 1 : 0);
+  if (!isTouch && inPlay()) { const e = G.aim.x / W; if (e < 0.12) turn -= (0.12 - e) / 0.12; else if (e > 0.88) turn += (e - 0.88) / 0.12; }
+  if (G.stun <= 0 && G.crouch <= 0 && phase !== 'countdown') pl.yaw += clamp(turn, -1, 1) * TURN_SPEED * dt;
   if (keys.w || keys.arrowup) mz += 1;
   if (keys.s || keys.arrowdown) mz -= 1;
   mx = clamp(mx + stick.x, -1, 1); mz = clamp(mz - stick.y, -1, 1);
   const dash = stick.mag > 0.92 || keys.shift ? 1.3 : 1;
   if (G.stun > 0) { G.stun -= dt; mx = mz = 0; }
   if (phase === 'countdown' || phase === 'extend' || G.crouch > 0) mx = mz = 0;
-  const vx = mx * 4.3 * dash;
-  let vz = (mz > 0 ? 5.8 * mz : mz * 3.8) * dash;
-  // 群衆をかき分ける
+  // スティックはプレイヤーの向きが基準（前後＝向いている方向、左右＝横歩き）
+  const S = Math.sin(pl.yaw), C = Math.cos(pl.yaw);
+  const side = mx * 4.3 * dash;
+  let fwd = (mz > 0 ? 5.8 * mz : mz * 3.8) * dash;
+  // 群衆をかき分ける（向いている方向の前後・左右で判定）
   for (const p of G.persons) {
-    const rel = p.z - pl.z;
-    if (rel > -0.5 && rel < 1.0 && Math.abs(p.x - pl.x) < 0.6) {
-      if (vz > 0 && rel > 0) vz *= 0.45;
-      p.x += (p.x >= pl.x ? 1 : -1) * dt * 2.8; p.homeX = p.x;
+    const dx = p.x - pl.x, dz = p.z - pl.z;
+    const rel = dx * S + dz * C, lat = dx * C - dz * S;
+    const push = (k) => { const sg = lat >= 0 ? 1 : -1; p.x += sg * C * dt * k; p.z -= sg * S * dt * k; p.homeX = p.x; p.homeZ = p.z; };
+    if (rel > -0.5 && rel < 1.0 && Math.abs(lat) < 0.6) {
+      if (fwd > 0 && rel > 0) fwd *= 0.45;
+      push(2.8);
     }
     // カメラとプレイヤーの間に入った人はよける
-    if (rel > -CAM_BACK - 0.5 && rel <= -0.5 && Math.abs(p.x - lerp(pl.x, cam.x, -rel / CAM_BACK)) < 0.7) {
-      p.x += (p.x >= pl.x ? 1 : -1) * dt * 2.2; p.homeX = p.x;
-    }
+    if (rel > -CAM_BACK - 0.5 && rel <= -0.5 && Math.abs(lat - CAM_SIDE * -rel / CAM_BACK) < 0.7) push(2.2);
   }
+  const vx = side * C + fwd * S, vz = -side * S + fwd * C;
   G.vel.x = lerp(G.vel.x, vx, Math.min(1, dt * 10));
-  G.vel.z = lerp(G.vel.z, vz, Math.min(1, dt * 8));
+  G.vel.z = lerp(G.vel.z, vz, Math.min(1, dt * 10));
   const oz = pl.z;
   let nz = clamp(pl.z + G.vel.z * dt, 3.5, PZ1 - 3);
   // 広場から通りへ戻るときは、通りの幅の中からしか入れない
@@ -2316,7 +2335,7 @@ function updatePlayer(dt) {
       }
     }
   }
-  { const nh = G.heaps.filter((h) => h.n > 0 && h.z > cam.z - 2); if (nh.length !== G.heaps.length) G.heapDirty = true; G.heaps = nh; }
+  { const nh = G.heaps.filter((h) => h.n > 0 && h.z > pl.z - 30); if (nh.length !== G.heaps.length) G.heapDirty = true; G.heaps = nh; }
   // 押しっぱなしで連投
   G.fireT -= dt; G.noAmmoT -= dt;
   if (G.throwAnim > 0) { G.throwAnim -= dt; if (G.releasePending && 1 - G.throwAnim / THROW_T >= RELEASE) releaseThrow(); }
@@ -2348,18 +2367,19 @@ function updatePersons(dt) {
       p.throwAnim -= dt;
       if (p.release && 1 - p.throwAnim / THROW_T >= RELEASE) {
         if (p.release === 'me' && inPlay()) enemyThrow(p.x - 0.2, 2.0, p.z - 0.2);
-        else if (p.z - cam.z > 0) ambientThrow(p);
+        else if (viewRel(p.x, p.z) > 0) ambientThrow(p);
         p.release = null;
       }
     }
     if (p.hitT > 0) p.hitT -= dt;
-    if (rel < -8 || rel > 75) continue;
+    if (rel < -30 || rel > 75) continue;
     p.throwT -= dt * (passive ? 0.8 : 1 + prog * 1.3);
     if (p.throwT <= 0) {
       p.throwT = rand(2.5, 6.5);
       if (phase === 'cease' || phase === 'countdown') continue;
       // 足元のトマトをしゃがんで拾ってから投げる
-      const atMe = throwing && rel > 2.5 && rel < 28 && (p.revenge || Math.random() < 0.3 + prog * 0.25);
+      const dMe = Math.hypot(p.x - pl.x, rel);
+      const atMe = throwing && dMe > 2.5 && dMe < 28 && (p.revenge || Math.random() < 0.3 + prog * 0.25);
       p.revenge = false;
       p.crouchT = 0.45; p.pending = atMe ? 'me' : 'amb';
     }
@@ -2374,8 +2394,8 @@ function updatePersons(dt) {
 }
 function updateSpectators(dt) {
   for (const p of SPECT) {
-    const rel = p.z - cam.z;
-    if (rel < 0 || rel > 60) continue;
+    const rel = p.z - pl.z;
+    if (rel < -40 || rel > 60) continue;
     p.bob += dt * p.bobSp;
     p.cheer = Math.sin(G.t * 0.7 + p.bobSp) > 0.2;
     // ホースで通りに水をまく住民
@@ -2439,7 +2459,7 @@ function updateTrucks(dt) {
       addMsg(tr('msg.truckHit'), '#ff8a7a', 2.2);
     }
   }
-  G.trucks = G.trucks.filter((t) => t.z + 10 > cam.z - 6 && t.z > -30);
+  G.trucks = G.trucks.filter((t) => t.z + 10 > pl.z - 30 && t.z > -30);
 }
 function updateProjs(dt) {
   for (const pr of G.projs) {
@@ -2527,7 +2547,7 @@ function land(pr) {
     if (pr.y > 0 && pr.y < 15) addWallDecal(pr.wall, pr.y, pr.z, rand(0.25, 0.5));
   } else addDecal(pr.x, pr.z, rand(0.2, 0.45));
   const P = toScreenSafe(pr.x, pr.y, pr.z);
-  if (pr.z - cam.z > 0.5 && pr.z - cam.z < 60) splashFX(pr.x, Math.max(0.1, pr.y), pr.z, pr.kind === 'player' ? 0.8 : 0.35, pr.kind === 'player');
+  if (viewRel(pr.x, pr.z) > 0.5 && viewRel(pr.x, pr.z) < 60) splashFX(pr.x, Math.max(0.1, pr.y), pr.z, pr.kind === 'player' ? 0.8 : 0.35, pr.kind === 'player');
   if (pr.kind === 'player') { sfx.splat(0.55); G.combo = 0; }
   G.level = Math.min(1, G.level + 0.0015);
 }

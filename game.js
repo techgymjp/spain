@@ -1327,7 +1327,6 @@ function draw() {
   drawHitFx();
   const fullW = W;
   ctx.save(); ctx.translate(SAFE_L, 0); W = fullW - SAFE_L - SAFE_R;
-  drawHeapMarks();
   drawHUD();
   W = fullW; ctx.restore();
   if (G.flash > 0) { ctx.fillStyle = `rgba(255,250,230,${G.flash * 0.8})`; ctx.fillRect(0, 0, W, H); }

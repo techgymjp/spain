@@ -1,0 +1,231 @@
+// 日本語・英語・スペイン語の文言（端末の言語で自動選択、タイトル画面で切り替え可）
+(() => {
+  const D = {
+    ja: {
+      'doc.title': 'ラ・トマティーナ',
+      'title.kicker': 'Buñol, España — 8月最終水曜日',
+      'title.name': '🍅 ラ・トマティーナ 🍅',
+      'title.lead': '世界一トマトが飛び交う祭りへようこそ！<br>ブニョールの通りを<strong>走って</strong>、道に落ちたトマトを拾って<strong>投げ返せ</strong>。<br><strong>60秒間</strong>で当てた数と受けた数を競おう。',
+      'btn.start': '祭りに参加する',
+      'loading': 'サウンド準備中… {p}%',
+      'rules.h': '遊び方',
+      'rules.1': '<b>走る</b> — 群衆があなたを狙ってトマトを投げてくる。<b>受けた数も得点</b>なので、あえて当たりに行くのもアリ！',
+      'rules.2': '<b>トマトを拾う</b> — トラックが道路にトマトの山をばらまいていく。▼のついた山に近づくと<b>しゃがんで2個まとめて拾う</b>（持てるのは2個まで）。拾わないと投げられない！',
+      'rules.3': '<b>投げる</b> — 照準をあわせて投げる。トマトは<b>自動で潰して</b>投げる（祭りのルール）。投げたらまた拾いに行こう。',
+      'rules.4': '<b>トラックに注意</b> — ぶつかると2秒動けない。<b>2発目の号砲</b>のあとに投げると反則。',
+      'keys.run': '走る', 'keys.aim': 'ねらう', 'keys.throw': '投げる',
+      'keys.pc.run': '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー（<kbd>Shift</kbd>でダッシュ）',
+      'keys.pc.aim': 'マウス', 'keys.pc.throw': 'クリック',
+      'keys.sp.run': '画面左側をスワイプ（いっぱいに倒すとダッシュ）',
+      'keys.sp.aim': '画面右側をスワイプ', 'keys.sp.throw': '右下の🍅ボタン',
+      'rules.tip': '🏆 合計 ＝ 当てた数 ＋ 受けた数。受けた数も得点！ 群衆の中に飛び込むか、走り回って当てまくるか？',
+      'btn.go': '号砲を待つ！',
+      'res.h': '¡Se acabó! 合戦終了',
+      'res.hits': '当てた数', 'res.recv': '受けた数', 'res.total': '合計',
+      'res.trivia': 'トマティーナ豆知識',
+      'btn.retry': 'もう一度', 'btn.share': '結果をコピー', 'btn.copied': 'コピーしました！',
+      'res.rank': '称号：{r}', 'res.newbest': '　🎉自己ベスト！',
+      'res.detail': '投げた数 {thrown}／命中率 {acc}%／拾ったトマト {picked}／走った距離 {dist}m／最大コンボ {combo}／反則 {fouls}／トラック衝突 {truck}',
+      'best': '自己ベスト：合計 {s}（当てた {h}／受けた {r}）',
+      'share': '🍅ラ・トマティーナ🍅 60秒で 当てた{h}／受けた{r}（合計{s}）！ {url}',
+      'touch.move': '左側をスワイプで移動', 'touch.aim': '右側をスワイプでねらう', 'touch.fire': '投げる',
+      'rotate': '横向きにして遊んでね',
+      'msg.start': '11:00 号砲！ トマト合戦スタート！',
+      'msg.cease': '2発目の号砲！ 投げるのをやめろ！',
+      'msg.noTomato': 'トマトがない！ トマトの山に近づくとしゃがんで拾える',
+      'msg.foulAfter': '反則！ 号砲の後に投げた！',
+      'float.foul': '反則',
+      'msg.combo': '{n}連続ヒット！ ¡Olé!',
+      'float.hitme': '被弾！ {n}',
+      'msg.recv10': '{n}発 受けた！ 真っ赤だ！',
+      'float.picked': '{n}個 拾った！',
+      'msg.truck': 'トマトのトラックが来たぞ！ 道に落ちたトマトを拾え！',
+      'msg.truckHit': 'トラックにぶつかった！ 2秒動けない…',
+      'hud.left': '残り', 'hud.sec': '秒', 'hud.where': '現在地', 'hud.hits': '当てた', 'hud.recv': '受けた', 'hud.total': '合計',
+      'hud.combo': 'コンボ ×{n}', 'hud.ammo': 'トマト {n}個！ 投げろ', 'hud.crouch': 'しゃがんで拾い中…', 'hud.empty': '手ぶら：トマトの山へ！',
+      'hud.truck': '⚠ トラック！ {dir}へよけろ！', 'hud.left2': '← 左', 'hud.right2': '右 →', 'hud.stun': 'ふらふら…',
+      'cd.wait': '10:59 — 号砲を待て…',
+      'cd.touch': '左側をスワイプで走る ・ 右側スワイプでねらう ・ 右下ボタンで投げる',
+      'cd.pc': 'WASD / 矢印で走る ・ マウスでねらってクリックで投げる',
+      'cd.pick': 'トマトの山に近づくと、しゃがんで2個まとめて拾う！',
+      'hud.hint': '走ってトマトの山を拾い、投げまくれ！ 受けた数も得点！',
+      'rank': ['見物の観光客 👀', '赤い狙撃手 🎯', 'トマトの受け皿 🥫', '赤シャツ見習い 👕', 'トマト戦士 ⚔️', 'ブニョールの英雄 🏅', 'トマティーナの伝説 👑'],
+      'trivia': [
+        'ラ・トマティーナはスペイン・バレンシア州の町ブニョールで、毎年8月の最終水曜日に開かれます。',
+        '始まりは1945年。パレード中のケンカで、若者たちが八百屋のトマトを投げ合ったのがきっかけと言われています。',
+        '1950年代には一時禁止されましたが、住民がトマトを棺に入れて練り歩く「トマトのお葬式」で抗議し、1957年に復活しました。',
+        '使われるトマトは毎年100トン以上。祭り用に育てられた、食用には向かないトマトです。',
+        'トマトはトラックで運ばれ、荷台から通りに直接ばらまかれます。参加者はそれを拾って投げ合います。',
+        '安全のため、トマトは投げる前に潰すのが祭りのルールです。',
+        '2013年から参加はチケット制になり、参加者は約2万人に制限されています。',
+        '合戦は号砲で始まり、約1時間後の2発目の号砲で終わります。',
+        '祭りの後は消防車やホースの放水で街を洗い流します。トマトの酸で石畳がきれいになるとも言われます。',
+        '合戦前には、石鹸を塗った柱の上のハムを取る「パロ・ハボン（Palo Jabón）」が行われます。',
+        '沿道の建物は、トマトから守るために大きなビニールシートで覆われます。',
+        '2002年、スペインの「国際観光祭（Fiesta de Interés Turístico Internacional）」に指定されました。',
+      ],
+    },
+    en: {
+      'doc.title': 'La Tomatina',
+      'title.kicker': 'Buñol, Spain — last Wednesday of August',
+      'title.name': '🍅 La Tomatina 🍅',
+      'title.lead': 'Welcome to the world\'s biggest tomato fight!<br><strong>Run</strong> through the streets of Buñol, grab tomatoes off the road and <strong>throw them back</strong>.<br>Score as many hits — and take as many hits — as you can in <strong>60 seconds</strong>.',
+      'btn.start': 'Join the fiesta',
+      'loading': 'Preparing sound… {p}%',
+      'rules.h': 'How to play',
+      'rules.1': '<b>Run</b> — The crowd throws tomatoes at you. <b>Tomatoes you take count as points too</b>, so diving into the crowd is fair game!',
+      'rules.2': '<b>Pick up tomatoes</b> — Trucks drop piles of tomatoes on the street. Get close to a pile marked ▼ and you\'ll <b>crouch and grab two at once</b> (you can hold two). No tomatoes, no throwing!',
+      'rules.3': '<b>Throw</b> — Aim and throw. Tomatoes are <b>squashed automatically</b> before throwing (a real festival rule). Then go grab more.',
+      'rules.4': '<b>Watch out for trucks</b> — Getting hit stuns you for 2 seconds. Throwing after the <b>second signal</b> is a foul.',
+      'keys.run': 'Run', 'keys.aim': 'Aim', 'keys.throw': 'Throw',
+      'keys.pc.run': '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrow keys (<kbd>Shift</kbd> to dash)',
+      'keys.pc.aim': 'Mouse', 'keys.pc.throw': 'Click',
+      'keys.sp.run': 'Swipe on the left side (push all the way to dash)',
+      'keys.sp.aim': 'Swipe on the right side', 'keys.sp.throw': '🍅 button at bottom right',
+      'rules.tip': '🏆 Total = hits + tomatoes taken. Getting hit scores too! Jump into the crowd, or run around hitting everyone?',
+      'btn.go': 'Wait for the signal!',
+      'res.h': '¡Se acabó! Battle over',
+      'res.hits': 'Hits', 'res.recv': 'Taken', 'res.total': 'Total',
+      'res.trivia': 'Tomatina trivia',
+      'btn.retry': 'Play again', 'btn.share': 'Copy result', 'btn.copied': 'Copied!',
+      'res.rank': 'Title: {r}', 'res.newbest': '  🎉 New best!',
+      'res.detail': 'Thrown {thrown} / Accuracy {acc}% / Picked up {picked} / Ran {dist} m / Best combo {combo} / Fouls {fouls} / Truck crashes {truck}',
+      'best': 'Best: total {s} (hits {h} / taken {r})',
+      'share': '🍅La Tomatina🍅 In 60 seconds: {h} hits / {r} taken (total {s})! {url}',
+      'touch.move': 'Swipe left side to move', 'touch.aim': 'Swipe right side to aim', 'touch.fire': 'Throw',
+      'rotate': 'Turn your phone sideways to play',
+      'msg.start': '11:00 — The signal! The tomato battle begins!',
+      'msg.cease': 'Second signal! Stop throwing!',
+      'msg.noTomato': 'No tomatoes! Get close to a pile to crouch and grab some',
+      'msg.foulAfter': 'Foul! You threw after the signal!',
+      'float.foul': 'Foul',
+      'msg.combo': '{n} hits in a row! ¡Olé!',
+      'float.hitme': 'Hit! {n}',
+      'msg.recv10': '{n} tomatoes taken! You\'re all red!',
+      'float.picked': 'Got {n}!',
+      'msg.truck': 'Tomato truck coming! Grab the tomatoes it drops!',
+      'msg.truckHit': 'Hit by the truck! Stunned for 2 seconds…',
+      'hud.left': 'Time', 'hud.sec': 's', 'hud.where': 'Route', 'hud.hits': 'Hits', 'hud.recv': 'Taken', 'hud.total': 'Total',
+      'hud.combo': 'Combo ×{n}', 'hud.ammo': '{n} tomato(es)! Throw!', 'hud.crouch': 'Crouching to grab…', 'hud.empty': 'Empty-handed: find a pile!',
+      'hud.truck': '⚠ Truck! Move {dir}!', 'hud.left2': '← left', 'hud.right2': 'right →', 'hud.stun': 'Dizzy…',
+      'cd.wait': '10:59 — Wait for the signal…',
+      'cd.touch': 'Swipe left to run · swipe right to aim · button to throw',
+      'cd.pc': 'WASD / arrows to run · aim with the mouse and click to throw',
+      'cd.pick': 'Get close to a pile to crouch and grab two tomatoes!',
+      'hud.hint': 'Run, grab tomatoes and throw them all! Taking hits scores too!',
+      'rank': ['Sightseer 👀', 'Red Sniper 🎯', 'Tomato Magnet 🥫', 'Red Shirt Rookie 👕', 'Tomato Warrior ⚔️', 'Hero of Buñol 🏅', 'Tomatina Legend 👑'],
+      'trivia': [
+        'La Tomatina is held every year on the last Wednesday of August in Buñol, a town in the Valencia region of Spain.',
+        'It began in 1945, reportedly when a scuffle during a parade ended with young people throwing tomatoes from a vegetable stall.',
+        'It was banned for a while in the 1950s, but locals protested with a mock "tomato funeral" and it came back in 1957.',
+        'Over 100 tonnes of tomatoes are used every year — grown for the festival and not fit for eating.',
+        'Trucks bring the tomatoes and dump them straight onto the street, where participants pick them up and throw them.',
+        'For safety, the rules say tomatoes must be squashed before they are thrown.',
+        'Since 2013 you need a ticket to take part, and the number of participants is limited to about 20,000.',
+        'The battle starts with a signal and ends with a second one about an hour later.',
+        'Afterwards, fire trucks and hoses wash the town — the tomato acid is said to leave the cobblestones sparkling.',
+        'Before the battle comes the "Palo Jabón": climbing a soaped pole to grab a ham at the top.',
+        'Buildings along the route are covered with large plastic sheets to protect them.',
+        'In 2002 it was declared a Festival of International Tourist Interest in Spain.',
+      ],
+    },
+    es: {
+      'doc.title': 'La Tomatina',
+      'title.kicker': 'Buñol, España — último miércoles de agosto',
+      'title.name': '🍅 La Tomatina 🍅',
+      'title.lead': '¡Bienvenido a la mayor batalla de tomates del mundo!<br><strong>Corre</strong> por las calles de Buñol, recoge los tomates del suelo y <strong>devuélvelos</strong>.<br>Suma aciertos y tomatazos recibidos en <strong>60 segundos</strong>.',
+      'btn.start': 'Únete a la fiesta',
+      'loading': 'Preparando el sonido… {p}%',
+      'rules.h': 'Cómo jugar',
+      'rules.1': '<b>Corre</b> — La multitud te lanza tomates. <b>Los tomatazos que recibes también suman</b>, ¡así que puedes meterte en el lío!',
+      'rules.2': '<b>Recoge tomates</b> — Los camiones dejan montones de tomates en la calle. Acércate a un montón con ▼ y <b>te agacharás para coger dos a la vez</b> (puedes llevar dos). ¡Sin tomates no hay lanzamiento!',
+      'rules.3': '<b>Lanza</b> — Apunta y lanza. Los tomates se <b>aplastan automáticamente</b> antes de lanzarlos (norma de la fiesta). Luego, a por más.',
+      'rules.4': '<b>Cuidado con los camiones</b> — Si te golpean, quedas aturdido 2 segundos. Lanzar después de la <b>segunda señal</b> es falta.',
+      'keys.run': 'Correr', 'keys.aim': 'Apuntar', 'keys.throw': 'Lanzar',
+      'keys.pc.run': '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / flechas (<kbd>Shift</kbd> para esprintar)',
+      'keys.pc.aim': 'Ratón', 'keys.pc.throw': 'Clic',
+      'keys.sp.run': 'Desliza en el lado izquierdo (al máximo para esprintar)',
+      'keys.sp.aim': 'Desliza en el lado derecho', 'keys.sp.throw': 'Botón 🍅 abajo a la derecha',
+      'rules.tip': '🏆 Total = aciertos + tomatazos recibidos. ¡Recibir también puntúa! ¿Te metes en la multitud o corres acertando a todos?',
+      'btn.go': '¡Esperar la señal!',
+      'res.h': '¡Se acabó!',
+      'res.hits': 'Aciertos', 'res.recv': 'Recibidos', 'res.total': 'Total',
+      'res.trivia': 'Curiosidades de la Tomatina',
+      'btn.retry': 'Otra vez', 'btn.share': 'Copiar resultado', 'btn.copied': '¡Copiado!',
+      'res.rank': 'Título: {r}', 'res.newbest': '  🎉 ¡Nuevo récord!',
+      'res.detail': 'Lanzados {thrown} / Puntería {acc}% / Recogidos {picked} / Recorrido {dist} m / Mejor combo {combo} / Faltas {fouls} / Choques con camión {truck}',
+      'best': 'Récord: total {s} (aciertos {h} / recibidos {r})',
+      'share': '🍅La Tomatina🍅 En 60 segundos: {h} aciertos / {r} recibidos (total {s}). {url}',
+      'touch.move': 'Desliza a la izquierda para moverte', 'touch.aim': 'Desliza a la derecha para apuntar', 'touch.fire': 'Lanzar',
+      'rotate': 'Gira el móvil en horizontal para jugar',
+      'msg.start': '11:00 — ¡La señal! ¡Empieza la batalla de tomates!',
+      'msg.cease': '¡Segunda señal! ¡Deja de lanzar!',
+      'msg.noTomato': '¡Sin tomates! Acércate a un montón para agacharte y coger',
+      'msg.foulAfter': '¡Falta! Has lanzado después de la señal',
+      'float.foul': 'Falta',
+      'msg.combo': '¡{n} aciertos seguidos! ¡Olé!',
+      'float.hitme': '¡Tomatazo! {n}',
+      'msg.recv10': '¡{n} tomatazos recibidos! ¡Estás rojo!',
+      'float.picked': '¡{n} cogidos!',
+      'msg.truck': '¡Llega el camión de tomates! ¡Recoge los que tira!',
+      'msg.truckHit': '¡Te ha golpeado el camión! Aturdido 2 segundos…',
+      'hud.left': 'Quedan', 'hud.sec': 's', 'hud.where': 'Recorrido', 'hud.hits': 'Aciertos', 'hud.recv': 'Recibidos', 'hud.total': 'Total',
+      'hud.combo': 'Combo ×{n}', 'hud.ammo': '¡{n} tomate(s)! ¡Lanza!', 'hud.crouch': 'Agachándote para coger…', 'hud.empty': 'Manos vacías: ¡a por un montón!',
+      'hud.truck': '⚠ ¡Camión! ¡Muévete {dir}!', 'hud.left2': '← a la izquierda', 'hud.right2': 'a la derecha →', 'hud.stun': 'Mareado…',
+      'cd.wait': '10:59 — Espera la señal…',
+      'cd.touch': 'Desliza a la izquierda para correr · a la derecha para apuntar · botón para lanzar',
+      'cd.pc': 'WASD / flechas para correr · apunta con el ratón y haz clic para lanzar',
+      'cd.pick': '¡Acércate a un montón para agacharte y coger dos tomates!',
+      'hud.hint': '¡Corre, coge tomates y lánzalos! ¡Recibir también suma!',
+      'rank': ['Turista mirón 👀', 'Francotirador rojo 🎯', 'Imán de tomates 🥫', 'Novato de camiseta roja 👕', 'Guerrero del tomate ⚔️', 'Héroe de Buñol 🏅', 'Leyenda de la Tomatina 👑'],
+      'trivia': [
+        'La Tomatina se celebra cada año el último miércoles de agosto en Buñol, un pueblo de la Comunidad Valenciana.',
+        'Empezó en 1945; se dice que una pelea durante un desfile acabó con jóvenes lanzándose tomates de un puesto de verduras.',
+        'Estuvo prohibida durante los años 50, pero los vecinos protestaron con un «entierro del tomate» y volvió en 1957.',
+        'Cada año se usan más de 100 toneladas de tomates, cultivados para la fiesta y no aptos para el consumo.',
+        'Los camiones traen los tomates y los vuelcan directamente en la calle, donde los participantes los recogen y los lanzan.',
+        'Por seguridad, la norma es aplastar los tomates antes de lanzarlos.',
+        'Desde 2013 se necesita entrada para participar y el aforo está limitado a unas 20.000 personas.',
+        'La batalla empieza con una señal y termina con otra alrededor de una hora después.',
+        'Después, camiones de bomberos y mangueras limpian el pueblo; dicen que el ácido del tomate deja los adoquines relucientes.',
+        'Antes de la batalla se celebra el «palo jabón»: trepar por un poste enjabonado para coger el jamón de arriba.',
+        'Las fachadas del recorrido se cubren con grandes lonas de plástico para protegerlas.',
+        'En 2002 fue declarada Fiesta de Interés Turístico Internacional.',
+      ],
+    },
+  };
+  const pick = () => {
+    try { const s = localStorage.getItem('tomatina-lang'); if (s && D[s]) return s; } catch (e) { /* noop */ }
+    const l = (navigator.language || 'en').toLowerCase();
+    return l.startsWith('ja') ? 'ja' : l.startsWith('es') ? 'es' : 'en';
+  };
+  let lang = pick();
+  const listeners = [];
+  const t = (k, v) => {
+    let s = D[lang][k];
+    if (s === undefined) s = D.en[k];
+    if (s === undefined) return k;
+    if (v && typeof s === 'string') s = s.replace(/\{(\w+)\}/g, (_, n) => (v[n] !== undefined ? v[n] : ''));
+    return s;
+  };
+  function apply() {
+    document.documentElement.lang = lang;
+    document.title = t('doc.title');
+    document.querySelectorAll('[data-i18n]').forEach((el) => { el.innerHTML = t(el.dataset.i18n); });
+    document.querySelectorAll('[data-i18n-label]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nLabel)); });
+    document.querySelectorAll('.langs button').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
+  }
+  function setLang(l) {
+    if (!D[l]) return;
+    lang = l;
+    try { localStorage.setItem('tomatina-lang', l); } catch (e) { /* noop */ }
+    apply();
+    listeners.forEach((f) => f(l));
+  }
+  window.I18N = { t, setLang, apply, get lang() { return lang; }, onChange: (f) => listeners.push(f) };
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('touch');
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.langs button').forEach((b) => b.addEventListener('click', () => setLang(b.dataset.lang)));
+    apply();
+  });
+})();

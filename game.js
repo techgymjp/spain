@@ -9,7 +9,7 @@ const STREET = 5;           // 通りの半幅(m) — ブニョールの細い�
 const WALK = STREET - 0.9;  // 歩道の内側
 const LEN = 240;            // 通りの長さ(m)
 const VIEW = 90;            // 描画距離の目安
-const MAX_AMMO = 1;         // トマトは1個しか持てない
+const MAX_AMMO = 2;         // トマトは2個まで持てる（一度に2個拾う）
 const FIRE_INTERVAL = 0.28;
 const PICK_R = 1.1;
 const CROUCH_TIME = 0.5;    // しゃがんで拾う時間
@@ -20,6 +20,7 @@ const BATTLE_DUR = 60;
 const CEASE_DUR = 3.5;
 const TAU = Math.PI * 2;
 const FONT = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif';
+const tr = (k, v) => window.I18N.t(k, v);
 const COARSE = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
 // ================= ユーティリティ =================
@@ -1157,7 +1158,7 @@ function syncScene() {
     else poseHuman(H_, phase === 'cease' ? 'cheer' : 'stand', G.t);
     if (G.stun > 0) H_.spine.rotation.z = Math.sin(G.t * 9) * 0.2;
     H_.arms[0].tomato.visible = G.ammo > 0 || (G.throwAnim > 0 && 1 - G.throwAnim / THROW_T < RELEASE);
-    H_.arms[1].tomato.visible = false;
+    H_.arms[1].tomato.visible = G.ammo >= 2 || (G.ammo >= 1 && G.throwAnim > 0 && 1 - G.throwAnim / THROW_T < RELEASE && G.ammoBefore >= 2);
     if (Math.abs(G.me.stain - (G.me.lastStain || -1)) > 0.02) { G.me.lastStain = G.me.stain; setShirtColor(H_, tcol(mixArr(PLAYER_LOOK.shirt, STAIN, Math.min(0.85, G.me.stain)))); }
   }
   // 群衆
@@ -1202,6 +1203,7 @@ function draw() {
   renderer.render(scene, camera);
   ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
+  drawTrails();
   for (const p of G.particles) circle(p.x, p.y, p.r, p.c);
   if (phase === 'title' || phase === 'rules' || phase === 'result') return;
   drawHitFx();
@@ -1211,6 +1213,30 @@ function draw() {
   drawHUD();
   W = fullW; ctx.restore();
   if (G.flash > 0) { ctx.fillStyle = `rgba(255,250,230,${G.flash * 0.8})`; ctx.fillRect(0, 0, W, H); }
+}
+// 自分のトマトの光る軌跡（画面上に太く描く）
+const _tp = new V3();
+function drawTrails() {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const tr of TRAILS) {
+    const a = Math.max(0, tr.life / 0.8);
+    if (a <= 0 || tr.pts.length < 2) continue;
+    const sp = [];
+    for (const v of tr.pts) {
+      _tp.copy(v).project(camera);
+      if (_tp.z > 1) continue;
+      sp.push([(_tp.x + 1) / 2 * W, (1 - _tp.y) / 2 * H]);
+    }
+    const n = sp.length;
+    for (const [w, c] of [[16, '255,80,30'], [7, '255,150,90'], [2.5, '255,245,225']]) {
+      for (let i = 1; i < n; i++) {
+        const k = i / (n - 1);
+        ctx.strokeStyle = `rgba(${c},${(w > 10 ? 0.22 : w > 5 ? 0.5 : 0.95) * a * (0.25 + 0.75 * k)})`;
+        ctx.lineWidth = w * (0.4 + 0.6 * k);
+        ctx.beginPath(); ctx.moveTo(sp[i - 1][0], sp[i - 1][1]); ctx.lineTo(sp[i][0], sp[i][1]); ctx.stroke();
+      }
+    }
+  }
 }
 function drawHeapMarks() {
   if (!inPlay() || G.ammo >= MAX_AMMO) return;
@@ -1247,13 +1273,24 @@ function initAudio() {
   try { A.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
   A.master = A.ctx.createGain(); A.master.gain.value = A.muted ? 0 : 0.7; A.master.connect(A.ctx.destination);
   A.music = A.ctx.createGain(); A.music.gain.value = 0.5; A.music.connect(A.master);
-  const len = A.ctx.sampleRate * 2, buf = A.ctx.createBuffer(1, len, A.ctx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-  A.noise = buf;
+  const buf = A.noise = makeNoiseBuffer();
+  // iOS のロック解除用に無音を一度鳴らす
+  try { const sb = A.ctx.createBufferSource(); sb.buffer = A.ctx.createBuffer(1, 1, 22050); sb.connect(A.ctx.destination); sb.start(); } catch (e) { /* noop */ }
   const src = A.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
   const f = A.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 750; f.Q.value = 0.6;
   A.crowd = A.ctx.createGain(); A.crowd.gain.value = 0;
   src.connect(f).connect(A.crowd).connect(A.master); src.start();
+}
+const SR = 44100;
+let NOISE_BUF = null;
+function makeNoiseBuffer() {
+  if (NOISE_BUF) return NOISE_BUF;
+  const len = SR * 2;
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const buf = new OAC(1, 1, SR).createBuffer(1, len, SR);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  return (NOISE_BUF = buf);
 }
 function setCrowd(v) { if (A.crowd) A.crowd.gain.setTargetAtTime(v, A.ctx.currentTime, 0.3); }
 function noiseHit(dur, freq, vol, type = 'lowpass', q = 1, when = 0, out = null) {
@@ -1272,9 +1309,29 @@ function tone(freq, dur, vol, type = 'sine', slide = null, when = 0, out = null)
   const g = A.ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(out || A.master); o.start(t); o.stop(t + dur + 0.05);
 }
-const sfx = {
+// フィルターの周波数を動かすノイズ（風切り音）
+function noiseSweep(dur, f0, f1, vol, q = 1.2, when = 0, type = 'bandpass') {
+  if (!A.ctx) return;
+  const t = A.ctx.currentTime + Math.max(0, when);
+  const src = A.ctx.createBufferSource(); src.buffer = A.noise;
+  const f = A.ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = A.ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(A.master); src.start(t, rand(0, 1.5)); src.stop(t + dur + 0.05);
+}
+const SYNTH = {
+  windup() { noiseSweep(0.3, 500, 1400, 0.12, 0.9); noiseHit(0.08, 300, 0.08, 'lowpass', 1, 0.12); },
   splat(v = 1) { noiseHit(0.18, 1100, 0.5 * v); tone(170, 0.1, 0.25 * v, 'sine', 50); },
-  throw() { noiseHit(0.12, 900, 0.2); noiseHit(0.15, 1800, 0.16, 'bandpass', 1.5, 0.03); },
+  throw() {
+    // 腕を振り抜く「ビュンッ」
+    noiseSweep(0.32, 380, 3200, 0.55, 1.6);
+    noiseSweep(0.22, 900, 5200, 0.22, 3, 0.04, 'bandpass');
+    tone(150, 0.12, 0.3, 'sine', 70);
+    // マトリックス風の余韻（低く沈む残響）
+    tone(820, 0.6, 0.06, 'sine', 180, 0.05);
+    noiseSweep(0.5, 2400, 600, 0.12, 4, 0.12);
+  },
   whiz() { noiseHit(0.22, 3200, 0.08, 'bandpass', 4); },
   hitme() { noiseHit(0.35, 900, 0.9); noiseHit(0.25, 2500, 0.3, 'bandpass', 1); tone(120, 0.2, 0.45, 'sine', 40); },
   cannon() { tone(80, 1.2, 1.0, 'sine', 25); noiseHit(1.4, 500, 1.0, 'lowpass', 0.5); noiseHit(0.15, 4000, 0.4, 'highpass'); },
@@ -1285,6 +1342,43 @@ const sfx = {
   beep() { tone(880, 0.15, 0.15, 'square'); },
   bump() { tone(60, 0.5, 0.8, 'sine', 30); noiseHit(0.4, 300, 0.7); },
 };
+
+// ---- 効果音とBGMはゲーム開始前に音声データにしておく（スマホで途切れないように） ----
+const SND = {};
+const SFX_LIST = { windup: 0.45, throw: 0.75, splat: 0.3, whiz: 0.3, hitme: 0.45, cannon: 1.6, horn: 0.9, foul: 0.5, pick: 0.25, step: 0.1, beep: 0.2, bump: 0.6 };
+let soundReady = false;
+async function renderOffline(dur, fn, musicBus = false) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const off = new OAC(1, Math.ceil(SR * dur), SR);
+  const save = { ctx: A.ctx, master: A.master, music: A.music, noise: A.noise };
+  A.ctx = off; A.master = off.destination; A.music = off.destination; A.noise = makeNoiseBuffer();
+  try { fn(); } finally { A.ctx = save.ctx; A.master = save.master; A.music = save.music; A.noise = save.noise; }
+  return off.startRendering();
+}
+const SONG_STEPS = 128;
+async function preloadSounds(onProgress) {
+  const names = Object.keys(SFX_LIST);
+  let done = 0;
+  const total = names.length;
+  for (const n of names) {
+    SND[n] = await renderOffline(SFX_LIST[n], () => SYNTH[n]());
+    onProgress(++done / total);
+  }
+  onProgress(1);
+  soundReady = true;
+  // BGM は裏で作っておき、できたら（必要なら）すぐ流す
+  renderOffline(SONG_STEPS * EIGHTH + 1.2, () => { for (let i = 0; i < SONG_STEPS; i++) playStep(i, i * EIGHTH + 0.02); }, true)
+    .then((buf) => { SND.song = buf; if (A.song.wanted) musicOn(true); }, (e) => console.warn('music render failed', e));
+}
+function playBuf(name, vol = 1, out = null) {
+  if (!A.ctx || !SND[name]) return null;
+  const src = A.ctx.createBufferSource(); src.buffer = SND[name];
+  const g = A.ctx.createGain(); g.gain.value = vol;
+  src.connect(g).connect(out || A.master); src.start();
+  return src;
+}
+const sfx = {};
+for (const n of Object.keys(SFX_LIST)) sfx[n] = (v = 1) => playBuf(n, v);
 
 // ---- BGM：パソドブレ風ブラスバンド（オリジナル曲） ----
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -1320,7 +1414,7 @@ function brass(freq, dur, vol, when) {
   f.connect(g).connect(A.music);
 }
 function playStep(step, t) {
-  const when = t - A.ctx.currentTime;
+  const when = t - A.ctx.currentTime;   // 事前レンダリング時は currentTime=0
   const bar = Math.floor(step / 4) % 32, e = step % 4;
   const sec = bar < 16 ? SONG_A : SONG_B, b = bar % 16;
   const chName = sec.ch[b], ch = CH[chName], root = ROOT[chName];
@@ -1352,13 +1446,18 @@ function playStep(step, t) {
     brass(mtof(harm), dur, 0.04, when);
   }
 }
-function updateMusic() {
-  if (!A.ctx || !A.song.on) return;
-  if (A.song.next < A.ctx.currentTime) A.song.next = A.ctx.currentTime + 0.05;
-  while (A.song.next < A.ctx.currentTime + 0.2) { playStep(A.song.step++, A.song.next); A.song.next += EIGHTH; }
+function updateMusic() { /* BGM は事前レンダリングした音声をループ再生 */ }
+function musicOn(restart = true) {
+  A.song.wanted = true;
+  if (!A.ctx || !SND.song) return;
+  if (A.song.src && !restart) return;
+  musicOff();
+  const src = A.ctx.createBufferSource(); src.buffer = SND.song;
+  src.loop = true; src.loopStart = 0.02; src.loopEnd = 0.02 + SONG_STEPS * EIGHTH;
+  src.connect(A.music); src.start();
+  A.song.src = src; A.song.on = true;
 }
-function musicOn(restart = true) { if (!A.ctx) return; if (restart || !A.song.on) { A.song.step = 0; A.song.next = 0; } A.song.on = true; }
-function musicOff() { A.song.on = false; }
+function musicOff() { A.song.wanted = false; if (A.song.src) { try { A.song.src.stop(); } catch (e) { /* noop */ } A.song.src = null; } A.song.on = false; }
 
 // ================= フェーズ遷移 =================
 const $ = (id) => document.getElementById(id);
@@ -1382,13 +1481,13 @@ function startCountdown() {
 function startBattle() {
   phase = 'battle'; G.elapsed = 0; G.flash = 1; G.shake = 0.6;
   sfx.cannon();
-  addMsg('11:00 号砲！ トマト合戦スタート！', '#ffe14d', 2.4, true);
+  addMsg(tr('msg.start'), '#ffe14d', 2.4, true);
   musicOn(true); setCrowd(0.09);
 }
 function startCease() {
   phase = 'cease'; G.timer = 0; G.flash = 1; G.shake = 0.6; G.holding = false;
   sfx.cannon();
-  addMsg('2発目の号砲！ 投げるのをやめろ！', '#ffe14d', 3, true);
+  addMsg(tr('msg.cease'), '#ffe14d', 3, true);
   musicOff(); setCrowd(0.12);
 }
 function showResult() {
@@ -1400,48 +1499,38 @@ function showResult() {
   $('rHits').textContent = G.hits;
   $('rRecv').textContent = G.received;
   $('rTotal').textContent = sc;
-  $('rRank').textContent = '称号：' + rankOf(G.hits, G.received);
+  $('rRank').textContent = tr('res.rank', { r: rankOf(G.hits, G.received) });
   const acc = G.thrown ? Math.round((G.hits / G.thrown) * 100) : 0;
-  $('rDetail').textContent = `投げた数 ${G.thrown}／命中率 ${acc}%／拾ったトマト ${G.picked}／走った距離 ${Math.round(G.dist)}m／最大コンボ ${G.maxCombo}／反則 ${G.fouls}／トラック衝突 ${G.truckHits}`;
+  $('rDetail').textContent = tr('res.detail', { thrown: G.thrown, acc, picked: G.picked, dist: Math.round(G.dist), combo: G.maxCombo, fouls: G.fouls, truck: G.truckHits });
   let best = null;
   try { best = JSON.parse(localStorage.getItem('tomatina-best3') || 'null'); } catch (e) { /* noop */ }
   if (!best || sc > best.score) {
     best = { score: sc, hits: G.hits, received: G.received };
     try { localStorage.setItem('tomatina-best3', JSON.stringify(best)); } catch (e) { /* noop */ }
-    $('rRank').textContent += '　🎉自己ベスト！';
+    $('rRank').textContent += tr('res.newbest');
   }
   updateBest(best);
-  const tv = TRIVIA.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+  const tv = tr('trivia').slice().sort(() => Math.random() - 0.5).slice(0, 3);
   $('rTrivia').innerHTML = tv.map((t) => `<li>${t}</li>`).join('');
   showScreen('result');
 }
 function rankOf(h, r) {
   const s = h + r;
-  if (s < 10) return '見物の観光客 👀';
-  if (s >= 25 && h >= r * 2) return '赤い狙撃手 🎯';
-  if (s >= 25 && r >= h * 2) return 'トマトの受け皿 🥫';
-  if (s < 25) return '赤シャツ見習い 👕';
-  if (s < 40) return 'トマト戦士 ⚔️';
-  if (s < 60) return 'ブニョールの英雄 🏅';
-  return 'トマティーナの伝説 👑';
+  const R = tr('rank');
+  if (s < 10) return R[0];
+  if (s >= 25 && h >= r * 2) return R[1];
+  if (s >= 25 && r >= h * 2) return R[2];
+  if (s < 25) return R[3];
+  if (s < 40) return R[4];
+  if (s < 60) return R[5];
+  return R[6];
 }
+let LAST_BEST = null;
 function updateBest(best) {
-  if (best) $('best').textContent = `自己ベスト：合計 ${best.score}（当てた ${best.hits}／受けた ${best.received}）`;
+  LAST_BEST = best || LAST_BEST;
+  if (LAST_BEST) $('best').textContent = tr('best', { s: LAST_BEST.score, h: LAST_BEST.hits, r: LAST_BEST.received });
 }
-const TRIVIA = [
-  'ラ・トマティーナはスペイン・バレンシア州の町ブニョールで、毎年8月の最終水曜日に開かれます。',
-  '始まりは1945年。パレード中のケンカで、若者たちが八百屋のトマトを投げ合ったのがきっかけと言われています。',
-  '1950年代には一時禁止されましたが、住民がトマトを棺に入れて練り歩く「トマトのお葬式」で抗議し、1957年に復活しました。',
-  '使われるトマトは毎年100トン以上。祭り用に育てられた、食用には向かないトマトです。',
-  'トマトはトラックで運ばれ、荷台から通りに直接ばらまかれます。参加者はそれを拾って投げ合います。',
-  '安全のため、トマトは投げる前に潰すのが祭りのルールです。',
-  '2013年から参加はチケット制になり、参加者は約2万人に制限されています。',
-  '合戦は号砲で始まり、約1時間後の2発目の号砲で終わります。',
-  '祭りの後は消防車やホースの放水で街を洗い流します。トマトの酸で石畳がきれいになるとも言われます。',
-  '合戦前には、石鹸を塗った柱の上のハムを取る「パロ・ハボン（Palo Jabón）」が行われます。',
-  '沿道の建物は、トマトから守るために大きなビニールシートで覆われます。',
-  '2002年、スペインの「国際観光祭（Fiesta de Interés Turístico Internacional）」に指定されました。',
-];
+
 
 // ================= 入力 =================
 const keys = {};
@@ -1554,8 +1643,8 @@ $('btnStart').addEventListener('click', () => { goFullscreen(); startRules(); })
 $('btnGo').addEventListener('click', () => { goFullscreen(); startCountdown(); });
 $('btnRetry').addEventListener('click', () => { goFullscreen(); startCountdown(); });
 $('btnShare').addEventListener('click', () => {
-  const s = `🍅ラ・トマティーナ🍅 60秒で 当てた${G.hits}／受けた${G.received}（合計${score()}）！ ${location.href}`;
-  const done = () => { $('btnShare').textContent = 'コピーしました！'; setTimeout(() => { $('btnShare').textContent = '結果をコピー'; }, 1500); };
+  const s = tr('share', { h: G.hits, r: G.received, s: score(), url: location.href });
+  const done = () => { $('btnShare').textContent = tr('btn.copied'); setTimeout(() => { $('btnShare').textContent = tr('btn.share'); }, 1500); };
   if (navigator.clipboard) navigator.clipboard.writeText(s).then(done, () => {});
 });
 function toggleMute() {
@@ -1596,18 +1685,20 @@ function rayWorld(sx, sy) {
 function doThrow() {
   if (G.stun > 0) return;
   if (G.ammo <= 0) {
-    if (G.noAmmoT <= 0) { addMsg('トマトがない！ トマトの山に近づくとしゃがんで拾える', '#fff', 1.6); G.noAmmoT = 1.2; }
+    if (G.noAmmoT <= 0) { addMsg(tr('msg.noTomato'), '#fff', 1.6); G.noAmmoT = 1.2; }
     return;
   }
   if (G.throwAnim > 0) return;
+  G.ammoBefore = G.ammo;
   G.ammo--; G.thrown++;
   G.throwAnim = THROW_T; G.releasePending = true;
+  sfx.windup();
 }
 // 腕を振り下ろした瞬間にトマトが手から離れる
 function releaseThrow() {
   G.releasePending = false;
   const foul = phase === 'cease';
-  if (foul) { G.fouls++; sfx.foul(); addMsg('反則！ 号砲の後に投げた！', '#ffd54a', 2); }
+  if (foul) { G.fouls++; sfx.foul(); addMsg(tr('msg.foulAfter'), '#ffd54a', 2); }
   const target = pickTarget(G.aim.x, G.aim.y);
   const tp = target ? { x: target.x, y: 1.3, z: target.z } : rayWorld(G.aim.x, G.aim.y);
   const s = { x: pl.x + 0.22, y: 2.05, z: pl.z + 0.35 };
@@ -1615,6 +1706,7 @@ function releaseThrow() {
   G.projs.push({ kind: 'player', sx: s.x, sy: s.y, sz: s.z, tx: tp.x, ty: tp.y, tz: tp.z, x: s.x, y: s.y, z: s.z,
     t: 0, dur: 0.2 + dist * 0.017, arc: 0.3 + dist * 0.035, target, whole: false, wall: tp.wall, spin: rand(0, 6), foul });
   sfx.throw();
+  G.slowT = 0.32;   // 一瞬だけスローモーション
 }
 function enemyThrow(fx, fy, fz) {
   const dist = Math.hypot(fx - pl.x, fz - pl.z);
@@ -1644,11 +1736,11 @@ function hitPerson(per, pr) {
   addDecal(per.x + rand(-0.4, 0.4), per.z + rand(-0.3, 0.3), rand(0.2, 0.45));
   if (pr.kind !== 'player') { if (rel < 15 && rel > 0) sfx.splat(0.12); return; }
   sfx.splat(clamp(1.3 - rel / 40, 0.35, 1));
-  if (pr.foul) { addFloat(sp.x, sp.y - 20, '反則', '#ffd54a'); return; }
+  if (pr.foul) { addFloat(sp.x, sp.y - 20, tr('float.foul'), '#ffd54a'); return; }
   G.hits++;
   G.combo++; G.comboT = 2.6; G.maxCombo = Math.max(G.maxCombo, G.combo);
   addFloat(sp.x, sp.y - 20, G.combo > 1 ? `HIT! ×${G.combo}` : 'HIT!', '#fff');
-  if (G.combo % 5 === 0) addMsg(`${G.combo}連続ヒット！ ¡Olé!`, '#ffe14d', 1.4);
+  if (G.combo % 5 === 0) addMsg(tr('msg.combo', { n: G.combo }), '#ffe14d', 1.4);
   if (Math.random() < 0.6) { per.throwT = Math.min(per.throwT, rand(0.4, 1.1)); per.revenge = true; }
 }
 // 被弾：画面に飛沫が飛び散る
@@ -1675,8 +1767,8 @@ function getHit(pr) {
   G.shake = Math.max(G.shake, 0.35);
   sfx.hitme();
   G.floats = G.floats.filter((f) => !f.recv);
-  G.floats.push({ x: ix, y: iy - 90, t: `被弾！ ${G.received}`, color: '#ffb3a8', life: 1, recv: true });
-  if (G.received % 10 === 0) addMsg(`${G.received}発 受けた！ 真っ赤だ！`, '#ffb3a8', 1.4);
+  G.floats.push({ x: ix, y: iy - 90, t: tr('float.hitme', { n: G.received }), color: '#ffb3a8', life: 1, recv: true });
+  if (G.received % 10 === 0) addMsg(tr('msg.recv10', { n: G.received }), '#ffb3a8', 1.4);
 }
 
 // ================= 更新 =================
@@ -1748,16 +1840,17 @@ function updatePlayer(dt) {
   G.runPhase += dt * speed * 2.1;
   if (speed > 1 && Math.sign(Math.sin(G.runPhase)) !== Math.sign(prev)) sfx.step();
   followCam();
-  // トマトの山に近づくと、しゃがんで1個だけ拾う
+  // トマトの山に近づくと、しゃがんで2個まとめて拾う
   if (G.crouch > 0) {
     G.crouch -= dt;
     const h = G.crouchHeap;
     if (!G.crouchGot && G.crouch < CROUCH_TIME * 0.45) {
       G.crouchGot = true;
       if (h && h.n > 0) {
-        h.n--; G.ammo = 1; G.picked++;
+        const got = Math.min(2, h.n, MAX_AMMO - G.ammo);
+        h.n -= got; G.ammo += got; G.picked += got;
         sfx.pick();
-        const Q = toScreenSafe(pl.x, 2.0, pl.z); addFloat(Q.x, Q.y, '拾った！', '#9cff8a'); G.heapDirty = true;
+        const Q = toScreenSafe(pl.x, 2.0, pl.z); addFloat(Q.x, Q.y, tr('float.picked', { n: got }), '#9cff8a'); G.heapDirty = true;
       }
     }
   } else if (G.ammo < MAX_AMMO && G.stun <= 0 && inPlay()) {
@@ -1865,7 +1958,7 @@ function updateTrucks(dt) {
     const move = t.speed * dt;
     t.z -= move;
     const rel = t.z - pl.z;
-    if (!t.warned && rel < 50) { t.warned = true; sfx.horn(); if (inPlay()) addMsg('トマトのトラックが来たぞ！ 道に落ちたトマトを拾え！', '#ffe14d', 2.2); }
+    if (!t.warned && rel < 50) { t.warned = true; sfx.horn(); if (inPlay()) addMsg(tr('msg.truck'), '#ffe14d', 2.2); }
     // 荷台からトマトを道路にばらまく
     t.dumpD += move;
     if (t.dumpD > 3.6) {
@@ -1883,7 +1976,7 @@ function updateTrucks(dt) {
       t.hitDone = true;
       G.truckHits++; G.stun = 2; G.shake = 1; sfx.bump();
       pl.x = clamp(t.x + (pl.x >= t.x ? 1 : -1) * 2.0, -WALK + 0.2, WALK - 0.2);
-      addMsg('トラックにぶつかった！ 2秒動けない…', '#ff8a7a', 2.2);
+      addMsg(tr('msg.truckHit'), '#ff8a7a', 2.2);
     }
   }
   G.trucks = G.trucks.filter((t) => t.z + 10 > cam.z - 6 && t.z > -30);
@@ -1897,11 +1990,71 @@ function updateProjs(dt) {
     pr.z = lerp(pr.sz, pr.tz, t);
     pr.y = lerp(pr.sy, pr.ty, t) + pr.arc * 4 * t * (1 - t);
     pr.spin += dt * 8;
+    if (pr.kind === 'player') {
+      pr.trailT = (pr.trailT || 0) - dt;
+      if (pr.trailT <= 0 && pr.t < 0.98) {
+        pr.trailT = 0.018;
+        pr.n = (pr.n || 0) + 1;
+        spawnGhost(pr.x, pr.y, pr.z);
+        if (pr.n % 3 === 1 && pr.lx !== undefined) spawnRipple(pr.x, pr.y, pr.z, pr.lx, pr.ly, pr.lz);
+        trailPush(pr);
+      }
+      pr.lx = pr.x; pr.ly = pr.y; pr.lz = pr.z;
+    }
     if (pr.t >= 1) land(pr);
   }
   G.projs = G.projs.filter((p) => p.t < 1);
+  updateTrailFx(dt);
+}
+// ---- 自分のトマトの軌跡（マトリックス風：残像・空気の波紋・光の筋） ----
+const GHOSTS = [], RIPPLES = [], TRAILS = [];
+const ghostGeo = new THREE.SphereGeometry(1, 10, 8), rippleGeo = new THREE.TorusGeometry(1, 0.05, 6, 32);
+for (let i = 0; i < 70; i++) { const m = new THREE.Mesh(ghostGeo, new THREE.MeshBasicMaterial({ color: 0xff6a40, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); m.visible = false; scene.add(m); GHOSTS.push({ m, life: 0 }); }
+for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: 0xe8f4ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); m.visible = false; scene.add(m); RIPPLES.push({ m, life: 0 }); }
+let ghostI = 0, rippleI = 0;
+function spawnGhost(x, y, z) {
+  const g = GHOSTS[ghostI = (ghostI + 1) % GHOSTS.length];
+  g.life = 0.45; g.m.visible = true; M(x, y, z, g.m.position); g.m.scale.setScalar(0.095);
+}
+function spawnRipple(x, y, z, lx, ly, lz) {
+  const r = RIPPLES[rippleI = (rippleI + 1) % RIPPLES.length];
+  r.life = 0.5; r.m.visible = true; M(x, y, z, r.m.position);
+  const d = M(x, y, z, new V3()).sub(M(lx, ly, lz, new V3()));
+  if (d.lengthSq() > 1e-8) r.m.quaternion.setFromUnitVectors(ZAXIS, d.normalize());
+  r.m.scale.setScalar(0.06);
+}
+const trailMat = new THREE.LineBasicMaterial({ color: 0xffd0a0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+function trailPush(pr) {
+  if (!pr.trail) {
+    pr.trail = { pts: [], line: new THREE.Line(new THREE.BufferGeometry(), trailMat.clone()), life: 0.8 };
+    TRAILS.push(pr.trail);
+  }
+  pr.trail.pts.push(M(pr.x, pr.y, pr.z, new V3()));
+}
+function updateTrailFx(dt) {
+  for (const g of GHOSTS) {
+    if (g.life <= 0) continue;
+    g.life -= dt;
+    const k = Math.max(0, g.life / 0.45);
+    g.m.material.opacity = 0.7 * k; g.m.scale.setScalar(0.095 * (0.5 + 0.5 * k));
+    if (g.life <= 0) g.m.visible = false;
+  }
+  for (const r of RIPPLES) {
+    if (r.life <= 0) continue;
+    r.life -= dt;
+    const k = 1 - Math.max(0, r.life / 0.5);
+    r.m.scale.setScalar(0.08 + k * 0.5); r.m.material.opacity = 0.9 * (1 - k);
+    if (r.life <= 0) r.m.visible = false;
+  }
+  for (const tr of TRAILS) {
+    tr.life -= dt * (tr.done ? 1 : 0.25);
+    tr.line.material.opacity = Math.max(0, tr.life / 0.8) * 0.9;
+    if (tr.life <= 0) { tr.line.geometry.dispose(); tr.line.material.dispose(); tr.dead = true; }
+  }
+  for (let i = TRAILS.length - 1; i >= 0; i--) if (TRAILS[i].dead) TRAILS.splice(i, 1);
 }
 function land(pr) {
+  if (pr.trail) pr.trail.done = true;
   if (pr.kind === 'enemy') {
     if (inPlay() && Math.hypot(pl.x - pr.tx, pl.z - pr.tz) < 0.72) { getHit(pr); return; }
     addDecal(pr.tx, pr.tz + 0.3, rand(0.2, 0.4));
@@ -2001,17 +2154,17 @@ function drawHUD() {
   const el = phase === 'battle' ? G.elapsed : phase === 'cease' ? BATTLE_DUR : 0;
   const remain = Math.max(0, BATTLE_DUR - el);
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, 12, 210, 64, 14); ctx.fill();
-  text('残り', 30, 34, 15, '#fff', 'left', null);
-  text(remain.toFixed(1) + '秒', 120, 38, 30, remain < 10 ? '#ff7b6b' : '#fff', 'center', null);
+  text(tr('hud.left'), 30, 34, 15, '#fff', 'left', null);
+  text(remain.toFixed(1) + tr('hud.sec'), 212, 38, 30, remain < 10 ? '#ff7b6b' : '#fff', 'right', null);
   ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(26, 60, 186, 7);
   ctx.fillStyle = '#e8291c'; ctx.fillRect(26, 60, 186 * (el / BATTLE_DUR), 7);
   // 通りの現在地（右上のスコアの下に小さく）
   {
     const x0 = W - 330, y0 = 82, w = 270;
     ctx.fillStyle = 'rgba(0,0,0,.35)'; rrect(x0, y0, w, 22, 11); ctx.fill();
-    text('現在地', x0 + 10, y0 + 11, 11, '#fff', 'left', null);
+    text(tr('hud.where'), x0 + 10, y0 + 11, 11, '#fff', 'left', null);
     text('⛪', x0 + w - 10, y0 + 11, 12, '#fff', 'right', null);
-    const bx = x0 + 52, bw = w - 82;
+    const bx = x0 + 78, bw = w - 108;
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(bx, y0 + 9, bw, 4);
     const mk = bx + bw * clamp(pl.z / (LEN - 10), 0, 1);
     ctx.fillStyle = '#e8291c'; ctx.fillRect(bx, y0 + 9, mk - bx, 4);
@@ -2019,19 +2172,19 @@ function drawHUD() {
   }
   // スコア
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(W - 330, 12, 270, 64, 14); ctx.fill();
-  text('当てた', W - 300, 30, 14, '#fff', 'center', null);
+  text(tr('hud.hits'), W - 300, 30, 14, '#fff', 'center', null);
   text(String(G.hits), W - 300, 56, 30, '#ffe14d', 'center', null);
-  text('受けた', W - 210, 30, 14, '#fff', 'center', null);
+  text(tr('hud.recv'), W - 210, 30, 14, '#fff', 'center', null);
   text(String(G.received), W - 210, 56, 30, '#ffb3a8', 'center', null);
-  text('合計', W - 115, 30, 14, '#fff', 'center', null);
+  text(tr('hud.total'), W - 115, 30, 14, '#fff', 'center', null);
   text(String(score()), W - 115, 56, 30, '#fff', 'center', null);
-  if (G.combo > 1) text(`コンボ ×${G.combo}`, W - 195, 124, 20, '#ffe14d');
+  if (G.combo > 1) text(tr('hud.combo', { n: G.combo }), W - 195, 124, 20, '#ffe14d');
   // 弾数
   const ay = isTouch ? 84 : H - 62;
-  ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 250, 48, 14); ctx.fill();
-  if (G.ammo > 0) { drawTomato(42, ay + 24, 15, 0.6); text('トマトを持っている！ 投げろ', 66, ay + 24, 16, '#fff', 'left', null); }
-  else if (G.crouch > 0) { text('しゃがんで拾い中…', 28, ay + 24, 16, '#9cff8a', 'left', null); }
-  else { circle(42, ay + 24, 14, 'rgba(255,255,255,.15)'); text('手ぶら：トマトの山へ！', 66, ay + 24, 16, '#ffe14d', 'left', null); }
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, ay, 330, 48, 14); ctx.fill();
+  if (G.ammo > 0) { drawTomato(36, ay + 24, 13, 0.6); if (G.ammo > 1) drawTomato(62, ay + 24, 13, 0.6); else circle(62, ay + 24, 12, 'rgba(255,255,255,.15)'); text(tr('hud.ammo', { n: G.ammo }), 84, ay + 24, 16, '#fff', 'left', null); }
+  else if (G.crouch > 0) { text(tr('hud.crouch'), 28, ay + 24, 16, '#9cff8a', 'left', null); }
+  else { circle(42, ay + 24, 14, 'rgba(255,255,255,.15)'); text(tr('hud.empty'), 66, ay + 24, 16, '#ffe14d', 'left', null); }
   // 照準
   if (inPlay()) {
     const tgt = pickTarget(G.aim.x, G.aim.y);
@@ -2051,10 +2204,10 @@ function drawHUD() {
     const rel = t.z - pl.z;
     if (rel < 35 && rel > -9 && inPlay() && Math.abs(pl.x - t.x) < 1.9) {
       if (Math.floor(G.t * 6) % 2 === 0) { ctx.fillStyle = 'rgba(255,40,20,.18)'; ctx.fillRect(0, 0, W, H); }
-      text(`⚠ トラック！ ${t.x > pl.x ? '← 左' : '右 →'}へよけろ！`, W / 2, 140, 22, '#ffd54a');
+      text(tr('hud.truck', { dir: t.x > pl.x ? tr('hud.left2') : tr('hud.right2') }), W / 2, 140, 22, '#ffd54a');
     }
   }
-  if (G.stun > 0) text('ふらふら…', W / 2, H / 2, 36, '#ffb3a8');
+  if (G.stun > 0) text(tr('hud.stun'), W / 2, H / 2, 36, '#ffb3a8');
   G.msgs.forEach((m, i) => {
     ctx.globalAlpha = Math.min(1, m.life * 2);
     text(m.t, W / 2, 190 + i * 38, m.big && i === 0 ? 30 : 22, m.color);
@@ -2064,12 +2217,12 @@ function drawHUD() {
   if (phase === 'countdown') {
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, W, H);
     const c = Math.ceil(COUNTDOWN - G.timer);
-    text('10:59 — 号砲を待て…', W / 2, H / 2 - 90, 28, '#fff');
+    text(tr('cd.wait'), W / 2, H / 2 - 90, 28, '#fff');
     text(String(c), W / 2, H / 2, 110, '#ffe14d');
-    text(isTouch ? '左側をスワイプで走る ・ 右側スワイプでねらう ・ 右下ボタンで投げる' : 'WASD / 矢印で走る ・ マウスでねらってクリックで投げる', W / 2, H / 2 + 90, 18, '#fff');
-    text('トマトは1個だけ持てる。トマトの山に近づくとしゃがんで拾う！', W / 2, H / 2 + 120, 18, '#ffe14d');
+    text(isTouch ? tr('cd.touch') : tr('cd.pc'), W / 2, H / 2 + 90, 18, '#fff');
+    text(tr('cd.pick'), W / 2, H / 2 + 120, 18, '#ffe14d');
   }
-  if (phase === 'battle' && G.elapsed < 5) text('走ってトマトの山を拾い、投げまくれ！ 受けた数も得点！', W / 2, H - 110, 20, '#fff');
+  if (phase === 'battle' && G.elapsed < 5) text(tr('hud.hint'), W / 2, H - 110, 20, '#fff');
   if (phase === 'battle' && remain <= 5 && remain > 0) text(String(Math.ceil(remain)), W / 2, H / 2 - 40, 90, 'rgba(255,225,77,.85)');
   if (phase === 'cease') text('¡Se acabó!', W / 2, H / 2 - 40, 72, '#ffe14d');
 }
@@ -2077,6 +2230,17 @@ function drawHUD() {
 // ================= メインループ =================
 initWorldOnce();
 newWorld();
+// サウンドを先に準備してからスタートできるようにする
+{
+  const btn = $('btnStart');
+  let prog = 0;
+  const label = () => { btn.textContent = btn.disabled ? tr('loading', { p: Math.round(prog * 100) }) : tr('btn.start'); };
+  btn.disabled = true; label();
+  window.I18N.onChange(() => { label(); updateBest(null); });
+  const finish = () => { btn.disabled = false; label(); };
+  preloadSounds((r) => { prog = r; label(); })
+    .then(finish, (e) => { console.warn('sound preload failed', e); soundReady = true; finish(); });
+}
 cam.z = 2; cam.eye = 2.2;
 try { updateBest(JSON.parse(localStorage.getItem('tomatina-best3') || 'null')); } catch (e) { /* noop */ }
 const TEST = { paused: false };
@@ -2084,7 +2248,9 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  if (!TEST.paused) update(dt);
+  let ts = 1;
+  if (G && G.slowT > 0) { G.slowT -= dt; ts = 0.4; }
+  if (!TEST.paused) update(dt * ts);
   updateMusic();
   draw();
   requestAnimationFrame(loop);

@@ -44,6 +44,7 @@ h3 { margin: 0 0 6px; font-size: 16px; color: var(--red-dark); }
 }
 .btn.primary { background: var(--red); color: #fff; box-shadow: 0 4px 0 var(--red-dark); }
 .btn:active { transform: translateY(2px); }
+.btn:disabled { opacity: .6; cursor: wait; }
 .best { margin: 14px 0 0; color: #7a4a3a; font-size: 14px; min-height: 1em; }
 .red { color: var(--red); font-weight: 800; }
 
@@ -107,3 +108,11 @@ kbd {
   width: 40px; height: 40px; border-radius: 50%; border: none; font-size: 18px;
   background: rgba(0,0,0,.35); cursor: pointer;
 }
+
+/* 言語切替 */
+.langs { display: flex; justify-content: center; gap: 6px; margin: -6px 0 10px; }
+.langs button { font-family: var(--font); font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 2px solid rgba(232,41,28,.4); background: #fff; color: var(--red-dark); cursor: pointer; }
+.langs button.on { background: var(--red); border-color: var(--red); color: #fff; }
+/* 端末に合った操作説明だけを表示 */
+html.touch .pc-only { display: none; }
+html:not(.touch) .sp-only { display: none; }

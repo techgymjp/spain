@@ -23,11 +23,12 @@
 
 <section id="title" class="screen">
   <div class="card">
-    <p class="kicker">Buñol, España — 8月最終水曜日</p>
-    <h1>🍅 ラ・トマティーナ 🍅</h1>
-    <p class="lead">世界一トマトが飛び交う祭りへようこそ！<br>ブニョールの通りを<strong>走って逃げて</strong>、道に落ちたトマトを拾って<strong>投げ返せ</strong>。<br><strong>60秒間</strong>で当てた数と受けた数を競おう。</p>
+    <div class="langs"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="es">Español</button></div>
+    <p class="kicker" data-i18n="title.kicker"></p>
+    <h1 data-i18n="title.name"></h1>
+    <p class="lead" data-i18n="title.lead"></p>
     <div class="buttons">
-      <button id="btnStart" class="btn primary">祭りに参加する</button>
+      <button id="btnStart" class="btn primary"></button>
     </div>
     <p id="best" class="best"></p>
   </div>
@@ -35,57 +36,58 @@
 
 <section id="rules" class="screen hidden">
   <div class="card">
-    <h2>遊び方</h2>
+    <h2 data-i18n="rules.h"></h2>
     <ol class="rules">
-      <li><b>走る</b> — 群衆があなたを狙ってトマトを投げてくる。<b>受けた数も得点</b>なので、あえて当たりに行くのもアリ！</li>
-      <li><b>トマトを拾う</b> — トラックが道路にトマトの山をばらまいていく。<b>持てるのは1個だけ</b>。▼のついた山に近づくと<b>しゃがんで1個拾う</b>。拾わないと投げられない！</li>
-      <li><b>投げる</b> — 照準をあわせて投げる。トマトは<b>自動で潰して</b>投げる（祭りのルール）。投げたらまた拾いに行こう。</li>
-      <li><b>トラックに注意</b> — ぶつかると2秒動けない。<b>2発目の号砲</b>のあとに投げると反則。</li>
+      <li data-i18n="rules.1"></li>
+      <li data-i18n="rules.2"></li>
+      <li data-i18n="rules.3"></li>
+      <li data-i18n="rules.4"></li>
     </ol>
     <table class="keys">
-      <tr><th>走る</th><td>PC：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー（<kbd>Shift</kbd>でダッシュ）<br>スマホ：画面左側をスワイプ（いっぱいに倒すとダッシュ）</td></tr>
-      <tr><th>ねらう</th><td>PC：マウス<br>スマホ：画面右側をスワイプ</td></tr>
-      <tr><th>投げる</th><td>PC：クリック<br>スマホ：右下の🍅ボタン（押しっぱなしで連投）</td></tr>
+      <tr><th data-i18n="keys.run"></th><td class="pc-only" data-i18n="keys.pc.run"></td><td class="sp-only" data-i18n="keys.sp.run"></td></tr>
+      <tr><th data-i18n="keys.aim"></th><td class="pc-only" data-i18n="keys.pc.aim"></td><td class="sp-only" data-i18n="keys.sp.aim"></td></tr>
+      <tr><th data-i18n="keys.throw"></th><td class="pc-only" data-i18n="keys.pc.throw"></td><td class="sp-only" data-i18n="keys.sp.throw"></td></tr>
     </table>
-    <p class="tip">🏆 合計 ＝ 当てた数 ＋ 受けた数。受けた数も得点！ 群衆の中に飛び込むか、走り回って当てまくるか？</p>
+    <p class="tip" data-i18n="rules.tip"></p>
     <div class="buttons">
-      <button id="btnGo" class="btn primary">号砲を待つ！</button>
+      <button id="btnGo" class="btn primary" data-i18n="btn.go"></button>
     </div>
   </div>
 </section>
 
 <section id="result" class="screen hidden">
   <div class="card">
-    <h2>¡Se acabó! 合戦終了</h2>
+    <h2 data-i18n="res.h"></h2>
     <div class="scores">
-      <div class="score-box"><span class="label">当てた数</span><span id="rHits" class="num">0</span></div>
-      <div class="score-box"><span class="label">受けた数</span><span id="rRecv" class="num">0</span></div>
-      <div class="score-box total"><span class="label">合計</span><span id="rTotal" class="num">0</span></div>
+      <div class="score-box"><span class="label" data-i18n="res.hits"></span><span id="rHits" class="num">0</span></div>
+      <div class="score-box"><span class="label" data-i18n="res.recv"></span><span id="rRecv" class="num">0</span></div>
+      <div class="score-box total"><span class="label" data-i18n="res.total"></span><span id="rTotal" class="num">0</span></div>
     </div>
     <p id="rRank" class="rank"></p>
     <p id="rDetail" class="detail"></p>
     <div class="trivia">
-      <h3>トマティーナ豆知識</h3>
+      <h3 data-i18n="res.trivia"></h3>
       <ul id="rTrivia"></ul>
     </div>
     <div class="buttons">
-      <button id="btnRetry" class="btn primary">もう一度</button>
-      <button id="btnShare" class="btn">結果をコピー</button>
+      <button id="btnRetry" class="btn primary" data-i18n="btn.retry"></button>
+      <button id="btnShare" class="btn" data-i18n="btn.share"></button>
     </div>
   </div>
 </section>
 
 <div id="touch" class="hidden">
   <div id="joy"><div id="knob"></div></div>
-  <div id="moveHint">左側をスワイプで移動</div>
-  <div id="aimHint">右側をスワイプでねらう</div>
-  <button id="fireBtn" aria-label="投げる">🍅<span>投げる</span></button>
+  <div id="moveHint" data-i18n="touch.move"></div>
+  <div id="aimHint" data-i18n="touch.aim"></div>
+  <button id="fireBtn" data-i18n-label="touch.fire">🍅<span data-i18n="touch.fire"></span></button>
 </div>
 <div id="safe" aria-hidden="true"></div>
-<div id="rotate" aria-hidden="true"><div><div class="phone">📱</div>横向きにして遊んでね</div></div>
+<div id="rotate" aria-hidden="true"><div><div class="phone">📱</div><span data-i18n="rotate"></span></div></div>
 
 <button id="mute" aria-label="サウンド切替">🔊</button>
 
+<script src="i18n.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <script type="module" src="game.js"></script>
 </body>

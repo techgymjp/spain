@@ -8,6 +8,8 @@ let W = 960; const H = 540;
 const STREET = 5;           // 通りの半幅(m) — ブニョールの細い通り
 const WALK = STREET - 0.9;  // 歩道の内側
 const LEN = 240;            // 通りの長さ(m)
+const PZ0 = LEN, PZ1 = LEN + 30, PX = 15;   // 通りの先の広場（奥行き30m・幅30m）
+const limX = (z) => (z > LEN + 0.6 ? PX - 1.2 : WALK - 0.2);   // その位置で動ける横幅
 const VIEW = 90;            // 描画距離の目安
 const MAX_AMMO = 2;         // トマトは2個まで持てる（一度に2個拾う）
 const FIRE_INTERVAL = 0.28;
@@ -375,8 +377,8 @@ const TERRA = hex('#b0603a'), STONE = hex('#cdbfa6');
 function genCity() {
   const B = new Batch();
   // ---- 通り・歩道・縁石 ----
-  for (let z = -30; z < LEN + 40; z += 2) {
-    const z2 = z + 2;
+  for (let z = -30; z < LEN; z += 2) {
+    const z2 = Math.min(LEN, z + 2);
     B.quad('street', P_(-WALK, 0, z), P_(WALK, 0, z), P_(WALK, 0, z2), P_(-WALK, 0, z2), [-WALK / 2, z / 2, WALK / 2, z / 2, WALK / 2, z2 / 2, -WALK / 2, z2 / 2]);
     for (const s of [-1, 1]) {
       const xa = s < 0 ? -STREET : WALK, xb = s < 0 ? -WALK : STREET;
@@ -388,9 +390,10 @@ function genCity() {
   buildings = []; spectators = [];
   for (const side of [-1, 1]) {
     let z = -26;
-    while (z < LEN + 6) {
+    while (z < LEN - 2) {
       const P = choice(PRESETS);
-      const bays = choice([2, 2, 3, 3, 3, 4]), bw = rand(2.8, 3.2), len = bays * bw;
+      let bays = choice([2, 2, 3, 3, 3, 4]), bw = rand(2.8, 3.2), len = bays * bw;
+      if (z + len > LEN - 2) { len = LEN - z; bays = Math.max(1, Math.round(len / 3)); bw = len / bays; }
       const floors = P.facade === 'brick' ? choice([4, 5, 5, 6]) : choice([3, 3, 4, 4, 4, 5]);
       const top = 3.6 + (floors - 1) * 3, h = top + 0.6;
       const r = Math.random();
@@ -472,22 +475,70 @@ function genCity() {
       z += len;
     }
   }
-  // ---- 通りの終点：教会のある広場 ----
-  const ez = LEN + 6;
-  boxQ(B, 'vc', -16, -3.2, -1, 13, ez, ez + 6, tcol([239, 226, 200]));
-  boxQ(B, 'vc', 3.2, 16, -1, 12, ez, ez + 6, tcol([232, 210, 176]));
-  boxQ(B, 'vc', -3.2, 3.2, -1, 15, ez + 2, ez + 6, tcol([220, 198, 160]));
-  boxQ(B, 'vc', -3.4, 3.4, 15, 15.5, ez + 1.8, ez + 6, tcol([200, 175, 140]));
-  boxQ(B, 'vc', 1.5, 5.3, -1, 22, ez + 8, ez + 12, tcol([207, 169, 120]));
-  boxQ(B, 'vc', 1.9, 4.9, 22, 28, ez + 8.2, ez + 11.8, tcol([216, 184, 138]));
-  boxQ(B, 'vc', -1.2, 1.2, -1, 4.3, ez + 1.95, ez + 2, tcol([74, 48, 32]));
-  for (const xx of [-13.5, -11, -8.5, -6, 5, 7.5, 10, 12.5]) for (const yy of [4, 7, 10]) boxQ(B, 'vc', xx, xx + 1, yy, yy + 1.6, ez - 0.02, ez, tcol([42, 34, 29]));
+  // ---- 通りの先の広場（建物に囲まれ、奥に教会、中央に噴水） ----
+  const segQuad = (key, ax, az, bx, bz, y0, y1, u0 = 0, u1 = 1, v0 = 0, v1 = 1, color = null) =>
+    B.quad(key, P_(ax, y0, az), P_(bx, y0, bz), P_(bx, y1, bz), P_(ax, y1, az), [u0, v0, u1, v0, u1, v1, u0, v1], color);
+  for (let z = PZ0; z < PZ1; z += 2) B.quad('plaza', P_(-PX, 0.01, z), P_(PX, 0.01, z), P_(PX, 0.01, z + 2), P_(-PX, 0.01, z + 2), [-PX / 2, z / 2, PX / 2, z / 2, PX / 2, (z + 2) / 2, -PX / 2, (z + 2) / 2]);
+  // 広場を囲む建物の正面（a=見る人の左下、b=右下）
+  const plazaFacade = (ax, az, bx, bz, floors) => {
+    const P = choice(PRESETS.filter((p) => p.facade !== 'brick'));
+    const L = Math.hypot(bx - ax, bz - az), bays = Math.max(1, Math.round(L / 3));
+    const lerpP = (t) => [lerp(ax, bx, t), lerp(az, bz, t)];
+    for (let k = 0; k < bays; k++) {
+      const kind = choice(['door', 'shop', 'shop', 'window']);
+      const shop = choice(SHOPS);
+      const key = `g|${P.id}|${kind}|${kind === 'shop' ? shop[0] : ''}`;
+      if (!GROUND_KEYS[key]) GROUND_KEYS[key] = groundTex(P, kind, shop[0], shop[1]);
+      const [x0, z0] = lerpP(k / bays), [x1, z1] = lerpP((k + 1) / bays);
+      segQuad(key, x0, z0, x1, z1, 0, 3.6, 0, 1, 0, 0.96);
+    }
+    for (let f = 1; f < floors; f++) {
+      const y0 = 3.6 + (f - 1) * 3, kind = Math.random() < 0.6 ? 'bal' : 'win';
+      const key = `f|${P.id}|${kind}`;
+      if (!FACADE_KEYS[key]) FACADE_KEYS[key] = facadeTex(P, kind);
+      segQuad(key, ax, az, bx, bz, y0, y0 + 3, 0, bays);
+    }
+    const top = 3.6 + (floors - 1) * 3;
+    segQuad('vc', ax, az, bx, bz, top, top + 0.6, 0, 1, 0, 1, tcol(P.wall));
+    segQuad('vc', ax, az, bx, bz, top + 0.25, top + 0.55, 0, 1, 0, 1, tcol(TERRA));
+    return top + 0.6;
+  };
+  // 左右の列
+  plazaFacade(-PX, PZ0, -PX, PZ1, 4); boxQ(B, 'vc', -PX - 10, -PX, -1, 13.2, PZ0, PZ1, tcol([232, 216, 190]), { right: true, bottom: true });
+  plazaFacade(PX, PZ1, PX, PZ0, 4); boxQ(B, 'vc', PX, PX + 10, -1, 13.2, PZ0, PZ1, tcol([236, 222, 196]), { left: true, bottom: true });
+  // 通り側の角の建物（広場の方を向く面）
+  plazaFacade(-STREET, PZ0 + 0.03, -PX, PZ0 + 0.03, 4);
+  plazaFacade(PX, PZ0 + 0.03, STREET, PZ0 + 0.03, 4);
+  boxQ(B, 'vc', -PX - 10, -STREET, -1, 13.2, PZ0 - 9, PZ0, tcol([230, 214, 188]), { bottom: true });
+  boxQ(B, 'vc', STREET, PX + 10, -1, 13.2, PZ0 - 9, PZ0, tcol([230, 214, 188]), { bottom: true });
+  // 奥の列と教会
+  plazaFacade(-PX, PZ1 - 0.03, -4.5, PZ1 - 0.03, 4);
+  plazaFacade(4.5, PZ1 - 0.03, PX, PZ1 - 0.03, 4);
+  boxQ(B, 'vc', -PX - 10, PX + 10, -1, 13.2, PZ1, PZ1 + 12, tcol([228, 212, 186]), { bottom: true, near: true });
+  boxQ(B, 'vc', -4.5, 4.5, -1, 16, PZ1, PZ1 + 16, tcol([214, 192, 156]), { bottom: true, near: true });
+  segQuad('church', -4.5, PZ1 - 0.05, 4.5, PZ1 - 0.05, 0, 19);
+  boxQ(B, 'vc', 2.8, 6.8, -1, 24, PZ1 + 6, PZ1 + 10, tcol([207, 169, 120]));
+  boxQ(B, 'vc', 3.2, 6.4, 24, 30, PZ1 + 6.4, PZ1 + 9.6, tcol([216, 184, 138]));
+  for (const xx of [3.6, 5.2]) boxQ(B, 'vc', xx, xx + 0.9, 25.5, 28.5, PZ1 + 6.38, PZ1 + 6.4, tcol([59, 42, 32]));
+  // 噴水
+  const fz = (PZ0 + PZ1) / 2;
+  const stoneM = new THREE.MeshStandardMaterial({ color: 0xcdbfa6, roughness: 0.85 });
+  const waterM = new THREE.MeshStandardMaterial({ color: 0x6fa8c8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.85 });
+  const fAdd = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.copy(M(0, y, fz)); m.castShadow = true; m.receiveShadow = true; scene.add(m); return m; };
+  fAdd(new THREE.CylinderGeometry(2.5, 2.6, 0.6, 32), stoneM, 0.3);
+  fAdd(new THREE.CylinderGeometry(2.25, 2.25, 0.05, 32), waterM, 0.56);
+  fAdd(new THREE.CylinderGeometry(0.22, 0.3, 1.8, 12), stoneM, 1.4);
+  fAdd(new THREE.CylinderGeometry(0.95, 0.5, 0.3, 20), stoneM, 2.35);
+  fAdd(new THREE.CylinderGeometry(0.85, 0.85, 0.04, 20), waterM, 2.48);
+  FOUNTAIN.z = fz;
   const mats = {};
   const mat = (key) => {
     if (mats[key]) return mats[key];
     let m;
     if (key === 'street') { m = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.85 }); STREET_MAT = m; }
     else if (key === 'sidewalk') m = new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.9 });
+    else if (key === 'plaza') m = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.85, color: 0xe8ddd0 });
+    else if (key === 'church') m = new THREE.MeshStandardMaterial({ map: churchTex(), roughness: 0.85 });
     else if (key === 'vc') m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
     else if (key === 'rail') m = new THREE.MeshStandardMaterial({ map: railTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.4 });
     else if (key === 'plastic') m = new THREE.MeshStandardMaterial({ map: plasticTex, transparent: true, opacity: 0.55, roughness: 0.15, depthWrite: false, side: THREE.DoubleSide });
@@ -500,21 +551,21 @@ function genCity() {
     mats[key] = m; return m;
   };
   const meshes = B.build(mat);
-  for (const m of meshes) if (m.material === mats.street || m.material === mats.sidewalk || m.material === mats.plastic) m.castShadow = false;
+  for (const m of meshes) if (m.material === mats.street || m.material === mats.sidewalk || m.material === mats.plastic || m.material === mats.plaza) m.castShadow = false;
   // 教会のドームと鐘楼の屋根（バレンシア地方らしい青いタイル）
   const blue = new THREE.MeshStandardMaterial({ color: 0x2f6fb3, roughness: 0.25, metalness: 0.2 });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(2.8, 24, 12, 0, TAU, 0, Math.PI / 2), blue);
-  dome.position.copy(M(-3, 17, ez + 12)); dome.castShadow = true; scene.add(dome);
+  dome.position.copy(M(-1, 17.5, PZ1 + 10)); dome.castShadow = true; scene.add(dome);
   const drum = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 3, 24), new THREE.MeshStandardMaterial({ color: 0xd8c3a0, roughness: 0.9 }));
-  drum.position.copy(M(-3, 15.5, ez + 12)); scene.add(drum);
+  drum.position.copy(M(-1, 16, PZ1 + 10)); scene.add(drum);
   const cup = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 10, 0, TAU, 0, Math.PI / 2), blue);
-  cup.position.copy(M(3.4, 28, ez + 10)); scene.add(cup);
+  cup.position.copy(M(4.8, 30, PZ1 + 8)); scene.add(cup);
   const bells = new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 0.9 });
-  for (const xx of [2.6, 4.2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.6, 0.2), bells); b.position.copy(M(xx, 25, ez + 8.1)); scene.add(b); }
+  
   // ヤシの木
   const trunkM = new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 1 });
   const frondM = new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.8, side: THREE.DoubleSide });
-  for (const [xx, zz] of [[-4.3, LEN + 2], [4.4, LEN + 3]]) {
+  for (const [xx, zz] of [[-12, PZ0 + 3.5], [12, PZ0 + 3.5], [-12, PZ1 - 3.5], [12, PZ1 - 3.5]]) {
     const base = M(xx, 0, zz);
     const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 8, 8), trunkM); tr.position.copy(base).add(new V3(0, 4, 0)); tr.castShadow = true; scene.add(tr);
     for (let i = 0; i < 9; i++) {
@@ -540,6 +591,19 @@ function genCity() {
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); geo.computeVertexNormals();
     scene.add(new THREE.Mesh(geo, flagM));
   }
+  for (const z of [PZ0 + 7, PZ0 + 15, PZ0 + 23]) {
+    const pts = [], pos = [], colA = [];
+    for (let i = 0; i <= 30; i++) { const t = i / 30; pts.push(M(lerp(-PX, PX, t), 9 - Math.sin(t * Math.PI) * 1.4, z)); }
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineM));
+    for (let i = 1; i < 30; i++) {
+      const a = pts[i], c = i % 2 ? tcol([198, 11, 30]) : tcol([255, 196, 0]);
+      const p1 = a.clone().add(new V3(-0.17, 0, 0)), p2 = a.clone().add(new V3(0.17, 0, 0)), p3 = a.clone().add(new V3(0, -0.42, 0));
+      pos.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
+      for (let k = 0; k < 3; k++) colA.push(c.r, c.g, c.b);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3)); geo.computeVertexNormals();
+    scene.add(new THREE.Mesh(geo, flagM));
+  }
   for (let z = 12; z < LEN; z += rand(14, 22)) {
     const y = rand(6, 7.5), pts = [];
     for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push(M(lerp(-STREET, STREET, t), y - Math.sin(t * Math.PI) * 0.6, z + t * rand(-0.1, 0.1))); }
@@ -547,6 +611,32 @@ function genCity() {
   }
 }
 const GROUND_KEYS = {}, FACADE_KEYS = {};
+const FOUNTAIN = { x: 0, z: 0, r: 2.75 };
+// 教会の正面（石造りのバロック風：柱・アーチの入口・バラ窓・ペディメント）
+function churchTex() {
+  return canvasTex(512, 1080, (g, w, h) => {
+    const ppm = w / 9, Y = (m) => h - m * ppm;
+    g.fillStyle = '#dcc6a0'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(90,70,40,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    for (let y = 0.5; y < 16; y += 0.5) { g.fillStyle = 'rgba(120,95,60,0.18)'; g.fillRect(0, Y(y), w, 1.5); }
+    g.clearRect(0, 0, w, Y(19)); g.fillStyle = '#d2ba92';
+    g.beginPath(); g.moveTo(0, Y(16)); g.lineTo(w / 2, Y(19)); g.lineTo(w, Y(16)); g.fill();
+    g.fillStyle = '#c4ab82'; g.fillRect(0, Y(16.3), w, 0.35 * ppm); g.fillRect(0, Y(8.3), w, 0.3 * ppm);
+    for (const x of [0.6, 2.3, 6.3, 8.0]) { g.fillStyle = '#c9b089'; g.fillRect(x * ppm, Y(16), 0.45 * ppm, 16 * ppm); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect((x + 0.35) * ppm, Y(16), 0.1 * ppm, 16 * ppm); }
+    g.fillStyle = '#b89d74'; g.beginPath(); g.moveTo(2.9 * ppm, Y(0)); g.lineTo(2.9 * ppm, Y(4.6)); g.arc(4.5 * ppm, Y(4.6), 1.6 * ppm, Math.PI, 0); g.lineTo(6.1 * ppm, Y(0)); g.fill();
+    g.fillStyle = '#4a3020'; g.beginPath(); g.moveTo(3.2 * ppm, Y(0)); g.lineTo(3.2 * ppm, Y(4.5)); g.arc(4.5 * ppm, Y(4.5), 1.3 * ppm, Math.PI, 0); g.lineTo(5.8 * ppm, Y(0)); g.fill();
+    g.strokeStyle = '#2e1d12'; g.lineWidth = 3; g.beginPath(); g.moveTo(4.5 * ppm, Y(0)); g.lineTo(4.5 * ppm, Y(5.7)); g.stroke();
+    for (const [x, y] of [[3.5, 1.2], [3.5, 3.0], [4.8, 1.2], [4.8, 3.0]]) { g.strokeStyle = '#6a4a30'; g.strokeRect(x * ppm, Y(y + 1.4), 0.9 * ppm, 1.4 * ppm); }
+    const cx = 4.5 * ppm, cy = Y(11);
+    g.fillStyle = '#b89d74'; g.beginPath(); g.arc(cx, cy, 1.5 * ppm, 0, TAU); g.fill();
+    g.fillStyle = '#41607e'; g.beginPath(); g.arc(cx, cy, 1.2 * ppm, 0, TAU); g.fill();
+    g.strokeStyle = '#b89d74'; g.lineWidth = 4; for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * 1.2 * ppm, cy + Math.sin(a) * 1.2 * ppm); g.stroke(); }
+    g.fillStyle = '#c98a3a'; g.beginPath(); g.arc(cx, cy, 0.3 * ppm, 0, TAU); g.fill();
+    g.fillStyle = '#8a7050'; g.beginPath(); g.moveTo(3.9 * ppm, Y(14.8)); g.lineTo(3.9 * ppm, Y(13.2)); g.lineTo(5.1 * ppm, Y(13.2)); g.lineTo(5.1 * ppm, Y(14.8)); g.arc(4.5 * ppm, Y(14.8), 0.6 * ppm, 0, Math.PI, true); g.fill();
+    g.fillStyle = '#3b2a20'; g.fillRect(4.47 * ppm, Y(18.7), 0.06 * ppm, 0.9 * ppm); g.fillRect(4.25 * ppm, Y(18.4), 0.5 * ppm, 0.06 * ppm);
+    for (const x of [1.2, 7.0]) { g.fillStyle = '#2a221d'; g.beginPath(); g.moveTo(x * ppm, Y(10)); g.lineTo(x * ppm, Y(12)); g.arc((x + 0.4) * ppm, Y(12), 0.4 * ppm, Math.PI, 0); g.lineTo((x + 0.8) * ppm, Y(10)); g.fill(); }
+  }, false);
+}
 let STREET_MAT = null;
 // ================= 人物（関節つき3Dモデル） =================
 const SKINS = ['#f1c9a5', '#e8b996', '#e0ac85', '#c98c62', '#a86d4a', '#8d5a3b', '#f5d5b8'].map(hex);
@@ -877,7 +967,7 @@ const pl = { x: 0, z: 0 };
 const CAM_BACK = 3.6, CAM_SIDE = 0.85, CAM_H = 2.05;
 function followCam() {
   cam.z = pl.z - CAM_BACK;
-  cam.x = clamp(pl.x + CAM_SIDE, -STREET + 0.4, STREET - 0.4);
+  { const lim = cam.z > LEN ? PX - 0.5 : STREET - 0.4; cam.x = clamp(pl.x + CAM_SIDE, -lim, lim); }
   cam.eye = CAM_H + Math.sin(G.runPhase * 2) * 0.03 * Math.min(1, Math.hypot(G.vel.x, G.vel.z) / 4);
 }
 const _v1 = new V3(), _v2 = new V3(), _v3 = new V3();
@@ -993,13 +1083,15 @@ function placeDecal(pos, normal, r, wall, sy = 1) {
   set.m.instanceMatrix.needsUpdate = true; set.m.instanceColor.needsUpdate = true;
 }
 function addDecal(x, z, r) {
-  x = clamp(x, -STREET + 0.1, STREET - 0.1);
-  const y = Math.abs(x) > WALK ? 0.145 : 0.015;
+  const xl = z > LEN ? PX - 0.2 : STREET - 0.1;
+  x = clamp(x, -xl, xl);
+  const y = Math.abs(x) > WALK && z < LEN ? 0.145 : 0.025;
   const n = new V3(0, 1, elevD(z)).normalize();
   placeDecal(M(x, y, z), n, r * rand(0.9, 1.4), false, rand(0.75, 1));
 }
 function addWallDecal(side, y, z, r) {
-  placeDecal(M(side * (STREET - 0.06), y, z), new V3(-side, 0, 0), r * 1.3, true, 1);
+  const wx = z > LEN ? PX : STREET;
+  placeDecal(M(side * (wx - 0.06), y, z), new V3(-side, 0, 0), r * 1.3, true, 1);
 }
 // ---- インスタンス描画：トマトの山 ----
 const HEAP_N = 1800;
@@ -1013,7 +1105,7 @@ function addHeap(x, z, n) {
     pts.push({ dx: Math.cos(a) * r, dz: Math.sin(a) * r, dy: (0.45 - r) * 0.5 + rand(0, 0.05), s: rand(0.055, 0.075) });
   }
   pts.sort((a, b) => a.dy - b.dy);
-  const h = { kind: 'heap', x: clamp(x, -WALK + 0.4, WALK - 0.4), z, n, pts, bob: rand(0, 6) };
+  const h = { kind: 'heap', x: clamp(x, -limX(z) + 0.2, limX(z) - 0.2), z, n, pts, bob: rand(0, 6) };
   G.heaps.push(h);
   if (G.heaps.length > 60) G.heaps.shift();
   addDecal(h.x, z, 0.75);
@@ -1095,15 +1187,44 @@ function midEnd() {
   for (const m of MID) { m.count = midCount; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }
 // ---- トラック（ダンプ） ----
+// トラックの荷台側面：縦の補強材・汚れ・さび・垂れたトマトの汁・文字
+const truckTexCache = {};
+function truckSideTex(colHex) {
+  if (truckTexCache[colHex]) return truckTexCache[colHex];
+  const c = hex(colHex);
+  const t = canvasTex(512, 128, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, css(c, 1.12)); gr.addColorStop(1, css(c, 0.8));
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let x = 18; x < w; x += 62) { g.fillStyle = css(c, 0.7); g.fillRect(x, 0, 9, h); g.fillStyle = css(c, 1.25); g.fillRect(x - 2, 0, 2, h); }
+    g.fillStyle = css(c, 0.65); g.fillRect(0, 0, w, 8); g.fillRect(0, h - 10, w, 10);
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(60,40,20,${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 4, 1 + Math.random() * 3); }
+    for (let i = 0; i < 18; i++) { const x = Math.random() * w; g.fillStyle = 'rgba(120,60,30,0.25)'; g.fillRect(x, h * 0.6 + Math.random() * 20, 3 + Math.random() * 6, h * 0.4); }
+    g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `800 34px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('TOMATES · BUÑOL', w / 2, h * 0.45);
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * w, L = 10 + Math.random() * 60;
+      g.fillStyle = `rgba(${170 + Math.random() * 50 | 0},20,12,0.85)`; g.fillRect(x, 0, 3 + Math.random() * 4, L);
+      g.beginPath(); g.arc(x + 2.5, L, 3.5, 0, TAU); g.fill();
+    }
+  }, false);
+  truckTexCache[colHex] = t; return t;
+}
 function buildTruck(t) {
   const g = new THREE.Group();
   const add = (geo, mat, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
-  const boxM = new THREE.MeshStandardMaterial({ color: t.box, roughness: 0.55, metalness: 0.35 });
-  const cabM = new THREE.MeshStandardMaterial({ color: t.cab, roughness: 0.4, metalness: 0.3 });
+  const boxM = new THREE.MeshStandardMaterial({ map: truckSideTex(t.box), roughness: 0.75 });
+  const cabM = new THREE.MeshStandardMaterial({ color: t.cab, roughness: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x2d4a63, roughness: 0.05, metalness: 0.6 });
   // 運転席
   add(GEO.box, cabM, 0, 1.75, -1.15, 2.5, 2.3, 2.3);
+  // 運転席の横の窓とドア
+  for (const s of [-1, 1]) {
+    add(GEO.box, glass, s * 1.255, 2.2, -0.95, 0.02, 0.8, 1.2);
+    add(GEO.box, dark, s * 1.256, 1.35, -0.32, 0.02, 1.6, 0.04);
+    add(GEO.box, dark, s * 1.256, 1.55, -1.2, 0.02, 0.06, 0.25);
+    add(GEO.box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }), s * 1.256, 1.05, -1.2, 0.02, 0.35, 1.6).material.color.setHex(0x222222);
+  }
   add(GEO.box, glass, 0, 2.25, -0.01, 2.2, 0.95, 0.05);
   add(GEO.box, dark, 0, 1.0, 0.01, 1.5, 0.6, 0.05);
   add(GEO.box, dark, 0, 0.5, 0.05, 2.6, 0.28, 0.12);
@@ -1154,7 +1275,11 @@ function newWorld() {
   G.me = { kind: 'me', x: 0, z: 4, stain: 0, blots: [] };
   PLAYER_H.blots.clear(); for (const b of ACTIVE_BLOTS) b.dead = true; ACTIVE_BLOTS.length = 0;
   for (let i = 0; i < (COARSE ? 95 : 125); i++) G.persons.push(makePerson(rand(-WALK + 0.3, WALK - 0.3), rand(4.5, LEN - 4)));
-  for (let i = 0; i < 24; i++) G.persons.push(makePerson(rand(-WALK, WALK), rand(LEN - 25, LEN - 3)));
+  for (let i = 0; i < 30; i++) {
+    let x, z; do { x = rand(-PX + 1.5, PX - 1.5); z = rand(PZ0 + 1.5, PZ1 - 2); } while (Math.hypot(x, z - FOUNTAIN.z) < 3.4);
+    G.persons.push(makePerson(x, z));
+  }
+  for (let i = 0; i < 5; i++) addHeap(rand(-11, 11), rand(PZ0 + 3, PZ1 - 4), irand(6, 10));
   for (let i = 0; i < 300; i++) addDecal(rand(-WALK, WALK), rand(-5, LEN), rand(0.2, 0.6));
   for (let i = 0; i < 7; i++) addHeap(rand(-3.2, 3.2), rand(6, 34), irand(4, 9));
 }
@@ -1539,11 +1664,12 @@ const SYNTH = {
   horn() { for (const w of [0, 0.45]) { tone(311, 0.35, 0.1, 'sawtooth', null, w); tone(392, 0.35, 0.1, 'sawtooth', null, w); } },
   foul() { tone(2600, 0.12, 0.12, 'square'); tone(2600, 0.3, 0.12, 'square', null, 0.16); },
   pick() {
-    // トマトをつかむ「ぐしゅっ」：湿ったつぶれる音＋短いポップ
-    noiseSweep(0.12, 1800, 350, 0.35, 1.4, 0, 'lowpass');
-    noiseHit(0.05, 2600, 0.12, 'bandpass', 2, 0.01);
-    tone(210, 0.07, 0.22, 'sine', 110);
-    tone(760, 0.06, 0.07, 'triangle', 1100, 0.04);
+    // コインのような「チャリーン」：短い音のあとに高い音が伸びる
+    tone(988, 0.09, 0.22, 'square');
+    tone(988, 0.09, 0.12, 'triangle');
+    tone(1319, 0.42, 0.2, 'square', null, 0.075);
+    tone(1319, 0.5, 0.14, 'triangle', null, 0.075);
+    tone(2637, 0.3, 0.03, 'sine', null, 0.08);
   },
   step() { noiseHit(0.06, 500, 0.07); },
   beep() { tone(880, 0.15, 0.15, 'square'); },
@@ -1552,7 +1678,7 @@ const SYNTH = {
 
 // ---- 効果音とBGMはゲーム開始前に音声データにしておく（スマホで途切れないように） ----
 const SND = {};
-const SFX_LIST = { fwLaunch: 0.6, fwBang: 1.4, windup: 0.45, throw: 0.75, splat: 0.55, hit: 0.6, whiz: 0.3, hitme: 0.7, cannon: 1.6, horn: 0.9, foul: 0.5, pick: 0.25, step: 0.1, beep: 0.2, bump: 0.6 };
+const SFX_LIST = { fwLaunch: 0.6, fwBang: 1.4, windup: 0.45, pick: 0.65, throw: 0.75, splat: 0.55, hit: 0.6, whiz: 0.3, hitme: 0.7, cannon: 1.6, horn: 0.9, foul: 0.5, step: 0.1, beep: 0.2, bump: 0.6 };
 let soundReady = false;
 async function renderOffline(dur, fn, musicBus = false) {
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -1577,16 +1703,16 @@ async function preloadSounds(onProgress) {
   renderOffline(SONG_STEPS * EIGHTH + 1.2, () => { for (let i = 0; i < SONG_STEPS; i++) playStep(i, i * EIGHTH + 0.02); }, true)
     .then((buf) => { SND.song = buf; if (A.song.wanted) musicOn(true); }, (e) => console.warn('music render failed', e));
 }
-function playBuf(name, vol = 1, out = null, when = 0) {
+function playBuf(name, vol = 1, out = null, when = 0, rate = 1) {
   if (!A.ctx || !SND[name]) return null;
   const src = A.ctx.createBufferSource(); src.buffer = SND[name];
-  src.playbackRate.value = name === 'pick' ? rand(0.92, 1.1) : 1;
+  src.playbackRate.value = rate;
   const g = A.ctx.createGain(); g.gain.value = vol;
   src.connect(g).connect(out || A.master); src.start(A.ctx.currentTime + when);
   return src;
 }
 const sfx = {};
-for (const n of Object.keys(SFX_LIST)) sfx[n] = (v = 1, when = 0) => playBuf(n, v, null, when);
+for (const n of Object.keys(SFX_LIST)) sfx[n] = (v = 1, when = 0, rate = 1) => playBuf(n, v, null, when, rate);
 
 // ---- BGM：パソドブレ風ブラスバンド（オリジナル曲） ----
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -1695,7 +1821,7 @@ function startBattle() {
 function startCease() {
   phase = 'cease'; G.timer = 0; G.flash = 1; G.shake = 0.6; G.holding = false;
   sfx.cannon();
-  addMsg(tr('msg.cease'), '#ffe14d', 3, true);
+  G.msgs = []; G.floats = [];
   musicOff(); setCrowd(0.12);
 }
 function showResult() {
@@ -1897,7 +2023,9 @@ function rayWorld(sx, sy) {
     ray.at(t, _pr);
     const z = -_pr.z, x = _pr.x - curveX(z), y = _pr.y - elev(z);
     if (y <= 0) return { x: clamp(x, -STREET, STREET), y: 0, z, wall: 0 };
-    if (Math.abs(x) >= STREET) return { x: Math.sign(x) * STREET, y, z, wall: Math.sign(x) };
+    if (z >= PZ1) return { x, y: 0, z: PZ1 - 0.3, wall: 0 };
+    const wx = z > LEN ? PX : STREET;
+    if (Math.abs(x) >= wx) return { x: Math.sign(x) * wx, y, z, wall: Math.sign(x) };
   }
   ray.at(70, _pr);
   return { x: _pr.x - curveX(-_pr.z), y: 0, z: -_pr.z, wall: 0 };
@@ -1933,7 +2061,7 @@ function enemyThrow(fx, fy, fz) {
   const dist = Math.hypot(fx - pl.x, fz - pl.z);
   const dur = 0.65 + dist * 0.032;
   const lead = Math.random() < 0.55 ? rand(0.5, 1.0) : 0;
-  const tx = clamp(pl.x + G.vel.x * dur * lead + rand(-0.55, 0.55), -WALK, WALK);
+  const tx = clamp(pl.x + G.vel.x * dur * lead + rand(-0.55, 0.55), -limX(pl.z), limX(pl.z));
   const tz = pl.z + G.vel.z * dur * lead + rand(-0.5, 0.5);
   G.projs.push({ kind: 'enemy', sx: fx, sy: fy, sz: fz, tx, ty: 1.3, tz, x: fx, y: fy, z: fz,
     t: 0, dur, arc: 0.4 + dist * 0.04, spin: rand(0, 6), whole: false });
@@ -2045,9 +2173,14 @@ function updatePlayer(dt) {
   }
   G.vel.x = lerp(G.vel.x, vx, Math.min(1, dt * 10));
   G.vel.z = lerp(G.vel.z, vz, Math.min(1, dt * 8));
-  pl.x = clamp(pl.x + G.vel.x * dt, -WALK + 0.2, WALK - 0.2);
   const oz = pl.z;
-  pl.z = clamp(pl.z + G.vel.z * dt, 3.5, LEN - 10);
+  let nz = clamp(pl.z + G.vel.z * dt, 3.5, PZ1 - 3);
+  // 広場から通りへ戻るときは、通りの幅の中からしか入れない
+  if (nz < LEN + 0.6 && Math.abs(pl.x) > WALK - 0.2) nz = Math.max(nz, LEN + 0.6);
+  pl.z = nz;
+  pl.x = clamp(pl.x + G.vel.x * dt, -limX(pl.z), limX(pl.z));
+  // 噴水にはぶつかる
+  { const dx = pl.x - FOUNTAIN.x, dz = pl.z - FOUNTAIN.z, d = Math.hypot(dx, dz); if (d < FOUNTAIN.r) { pl.x = FOUNTAIN.x + dx / (d || 1) * FOUNTAIN.r; pl.z = FOUNTAIN.z + dz / (d || 1) * FOUNTAIN.r; } }
   G.dist += Math.abs(pl.z - oz);
   G.me.x = pl.x; G.me.z = pl.z;
   const speed = Math.hypot(G.vel.x, G.vel.z);
@@ -2064,7 +2197,7 @@ function updatePlayer(dt) {
       if (h && h.n > 0) {
         const got = Math.min(2, h.n, MAX_AMMO - G.ammo);
         h.n -= got; G.ammo += got; G.picked += got;
-        for (let i = 0; i < got; i++) sfx.pick(1, i * 0.17);   // 拾った個数だけ鳴らす
+        for (let i = 0; i < got; i++) sfx.pick(0.9, i * 0.2, 1 + i * 0.19);   // 拾った個数だけ「チャリーン」（2個目は少し高く）
         const Q = toScreenSafe(pl.x, 2.0, pl.z); addFloat(Q.x, Q.y, tr('float.picked', { n: got }), '#9cff8a'); G.heapDirty = true;
       }
     }
@@ -2092,14 +2225,14 @@ function updatePersons(dt) {
     p.wanderT -= dt;
     if (p.wanderT <= 0) {
       p.wanderT = rand(1.5, 4.5);
-      p.homeX = clamp(p.x + rand(-1.6, 1.6), -WALK + 0.2, WALK - 0.2);
+      p.homeX = clamp(p.x + rand(-1.6, 1.6), -limX(p.z), limX(p.z));
       p.homeZ = p.z + rand(-1.5, 1.5);
     }
     let tx = p.homeX;
     for (const t of G.trucks) {
       if (t.z < p.z + 6 && t.z + 10 > p.z - 4 && Math.abs(p.x - t.x) < 2.3) tx = t.x + (p.x >= t.x ? 1 : -1) * 2.6;
     }
-    tx = clamp(tx, -WALK + 0.1, WALK - 0.1);
+    tx = clamp(tx, -limX(p.z), limX(p.z));
     const dx = clamp(tx - p.x, -1, 1) * dt * 3, dz = clamp(p.homeZ - p.z, -1, 1) * dt * 1.2;
     p.x += dx; p.z += dz;
     p.moving = Math.abs(dx) + Math.abs(dz) > dt * 0.6;
@@ -2163,6 +2296,11 @@ function updateSpectators(dt) {
   }
 }
 function spawnTruck(ahead) {
+  if (G && pl.z > LEN - 30) {
+    // 広場ではトラックの代わりにトマトの山が追加される
+    for (let i = 0; i < 4; i++) addHeap(rand(-11, 11), rand(PZ0 + 3, PZ1 - 4), irand(6, 10));
+    return;
+  }
   const z = Math.min(pl.z + ahead, LEN - 2);
   G.trucks.push({ kind: 'truck', x: rand(-0.6, 0.6), z, speed: 6.5, box: choice(['#d8792a', '#e0a92a', '#2c5f9e', '#c43c2c', '#6d7a84']), cab: choice(['#f2f2ef', '#c8322a', '#2a5ea8', '#e8e2d0']),
     plate: `${irand(1000, 9999)} ${choice(['BCD', 'FGH', 'KLM', 'JNP', 'HTR', 'GZX'])}`, warned: false, dumpD: 0, throwT: 1, hitDone: false,
@@ -2382,7 +2520,7 @@ function drawHUD() {
     text('⛪', x0 + w - 10, y0 + 11, 12, '#fff', 'right', null);
     const bx = x0 + 78, bw = w - 108;
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(bx, y0 + 9, bw, 4);
-    const mk = bx + bw * clamp(pl.z / (LEN - 10), 0, 1);
+    const mk = bx + bw * clamp(pl.z / (PZ1 - 3), 0, 1);
     ctx.fillStyle = '#e8291c'; ctx.fillRect(bx, y0 + 9, mk - bx, 4);
     circle(mk, y0 + 11, 5, '#ffe14d');
   }
@@ -2420,13 +2558,14 @@ function drawHUD() {
     const rel = t.z - pl.z;
     if (rel < 35 && rel > -9 && inPlay() && Math.abs(pl.x - t.x) < 1.9) {
       if (Math.floor(G.t * 6) % 2 === 0) { ctx.fillStyle = 'rgba(255,40,20,.18)'; ctx.fillRect(0, 0, W, H); }
-      text(tr('hud.truck', { dir: t.x > pl.x ? tr('hud.left2') : tr('hud.right2') }), W / 2, 140, 22, '#ffd54a');
+      text(tr('hud.truck', { dir: t.x > pl.x ? tr('hud.left2') : tr('hud.right2') }), W / 2, 132, 20, '#ffd54a');
     }
   }
   if (G.stun > 0) text(tr('hud.stun'), W / 2, H / 2, 36, '#ffb3a8');
-  G.msgs.forEach((m, i) => {
+  // 通知は画面上寄りに最大3行（終了中は出さない：¡Se acabó! と重ならないように）
+  if (phase !== 'cease') G.msgs.slice(0, 3).forEach((m, i) => {
     ctx.globalAlpha = Math.min(1, m.life * 2);
-    text(m.t, W / 2, 190 + i * 38, m.big && i === 0 ? 30 : 22, m.color);
+    text(m.t, W / 2, 168 + i * 32, m.big && i === 0 ? 26 : 20, m.color);
     ctx.globalAlpha = 1;
   });
   for (const f of G.floats) { ctx.globalAlpha = Math.min(1, f.life * 2); text(f.t, f.x, f.y, 20, f.color); ctx.globalAlpha = 1; }
@@ -2439,8 +2578,12 @@ function drawHUD() {
     text(tr('cd.pick'), W / 2, H / 2 + 120, 18, '#ffe14d');
   }
   if (phase === 'battle' && G.elapsed < 5) text(tr('hud.hint'), W / 2, H - 110, 20, '#fff');
-  if (phase === 'battle' && remain <= 5 && remain > 0) text(String(Math.ceil(remain)), W / 2, H / 2 - 40, 90, 'rgba(255,225,77,.85)');
-  if (phase === 'cease') text('¡Se acabó!', W / 2, H / 2 - 40, 72, '#ffe14d');
+  if (phase === 'battle' && remain <= 5 && remain > 0) text(String(Math.ceil(remain)), W / 2, H / 2 + 40, 84, 'rgba(255,225,77,.85)');
+  if (phase === 'cease') {
+    // 終了の号砲：¡Se acabó! と、その下に説明を1行だけ
+    text('¡Se acabó!', W / 2, H / 2 - 30, 68, '#ffe14d');
+    text(tr('msg.cease'), W / 2, H / 2 + 32, 22, '#fff');
+  }
 }
 
 // ================= メインループ =================

@@ -128,3 +128,16 @@ html:not(.touch) .sp-only { display: none; }
 .sline { background: #06c755; font-size: 12px; }
 .sfb { background: #1877f2; font-size: 20px; font-family: Arial, sans-serif; }
 .scopy { background: #7a4a3a; font-size: 13px; }
+
+/* 高さが低い画面（横向きの小さいスマホ）ではカードを詰める */
+@media (max-height: 420px) {
+  .card { padding: 12px 18px 12px; }
+  h1 { font-size: 30px; margin: 2px 0 6px; }
+  .kicker { font-size: 12px; }
+  .lead { font-size: 13.5px; line-height: 1.5; margin: 0 0 8px; }
+  .langs { margin: -2px 0 6px; }
+  .langs button { padding: 2px 10px; font-size: 12px; }
+  .buttons { margin-top: 8px; }
+  .btn { padding: 9px 24px; font-size: 16px; }
+  .best { margin-top: 6px; font-size: 12px; }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "ラ・トマティーナ",
+  "short_name": "トマティーナ",
+  "description": "スペイン・ブニョールのトマト祭りを追体験する60秒のトマト合戦ゲーム",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1a0705",
+  "theme_color": "#1a0705",
+  "lang": "ja",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

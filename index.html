@@ -2,7 +2,14 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1a0705">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="トマティーナ">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>ラ・トマティーナ</title>
 <meta name="description" content="スペイン・ブニョールのトマト祭り「ラ・トマティーナ」を追体験するWEBゲーム。街を走って逃げて投げる60秒間のトマト合戦！">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍅</text></svg>">
@@ -36,7 +43,7 @@
       <li><b>トラックに注意</b> — ぶつかると2秒動けない。<b>2発目の号砲</b>のあとに投げると反則。</li>
     </ol>
     <table class="keys">
-      <tr><th>走る</th><td>PC：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー<br>スマホ：画面左側のスティック</td></tr>
+      <tr><th>走る</th><td>PC：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー（<kbd>Shift</kbd>でダッシュ）<br>スマホ：画面左側をスワイプ（いっぱいに倒すとダッシュ）</td></tr>
       <tr><th>ねらう</th><td>PC：マウス<br>スマホ：画面右側をスワイプ</td></tr>
       <tr><th>投げる</th><td>PC：クリック<br>スマホ：右下の🍅ボタン（押しっぱなしで連投）</td></tr>
     </table>
@@ -69,13 +76,13 @@
 </section>
 
 <div id="touch" class="hidden">
-  <div id="stickZone" aria-label="移動スティック">
-    <div id="stickHint">ここを触って<br>移動</div>
-    <div id="stickBase"><div id="stickKnob"></div></div>
-  </div>
-  <div id="aimHint">← スワイプでねらう →</div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="moveHint">左側をスワイプで移動</div>
+  <div id="aimHint">右側をスワイプでねらう</div>
   <button id="fireBtn" aria-label="投げる">🍅<span>投げる</span></button>
 </div>
+<div id="safe" aria-hidden="true"></div>
+<div id="rotate" aria-hidden="true"><div><div class="phone">📱</div>横向きにして遊んでね</div></div>
 
 <button id="mute" aria-label="サウンド切替">🔊</button>
 

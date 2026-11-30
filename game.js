@@ -1,7 +1,7 @@
 'use strict';
 (() => {
 // ================= 定数 =================
-const W = 960, H = 540;
+let W = 960; const H = 540;
 const F = 520;              // 焦点距離(px)
 const HZ = H * 0.40;        // 地平線
 const STREET = 5;           // 通りの半幅(m) — ブニョールの細い通り
@@ -20,17 +20,26 @@ const FONT = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","N
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 let viewScale = 1;
+let SAFE_L = 0, SAFE_R = 0;
 function resize() {
-  const s = Math.min(window.innerWidth / W, window.innerHeight / H);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.style.width = Math.floor(W * s) + 'px';
-  canvas.style.height = Math.floor(H * s) + 'px';
+  const vv = window.visualViewport;
+  const vw = vv ? vv.width : window.innerWidth, vh = vv ? vv.height : window.innerHeight;
+  // 横長の画面（スマホ横向き）では描画範囲を横に広げて全画面にする
+  W = Math.round(clamp(H * vw / vh, 960, 1300));
+  const s = Math.min(vw / W, vh / H);
+  const dpr = Math.min(window.devicePixelRatio || 1, window.matchMedia('(pointer: coarse)').matches ? 1.5 : 2);
+  canvas.style.width = Math.round(W * s) + 'px';
+  canvas.style.height = Math.round(H * s) + 'px';
   canvas.width = Math.floor(W * s * dpr);
   canvas.height = Math.floor(H * s * dpr);
   viewScale = s * dpr;
+  const cs = getComputedStyle(document.getElementById('safe'));
+  SAFE_L = (parseFloat(cs.paddingLeft) || 0) / s;
+  SAFE_R = (parseFloat(cs.paddingRight) || 0) / s;
 }
 window.addEventListener('resize', resize);
-resize();
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
 // ================= ユーティリティ =================
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -38,6 +47,7 @@ const irand = (a, b) => Math.floor(rand(a, b + 1));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const choice = (a) => a[Math.floor(Math.random() * a.length)];
+resize();
 function hex(h) { h = h.replace('#', ''); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; }
 const mixArr = (A, B, t) => [lerp(A[0], B[0], t), lerp(A[1], B[1], t), lerp(A[2], B[2], t)];
 const HAZE = hex('#cfdbe2');
@@ -66,13 +76,53 @@ function text(str, x, y, size, color, align = 'center', stroke = 'rgba(0,0,0,.6)
 }
 
 // ================= カメラ・投影 =================
-const cam = { x: 0, z: 0, eye: 1.6 };
+const cam = { x: 0, z: 0, eye: 1.6, cx: 0, cd: 0, ey: 0, ed: 0 };
+// プレイヤーの位置（カメラはその斜め後ろから追う：nazka と同じ肩越し視点）
+const pl = { x: 0, z: 0 };
+const CAM_BACK = 3.4, CAM_SIDE = 0.9, CAM_H = 1.95;
+function followCam() {
+  cam.z = pl.z - CAM_BACK;
+  cam.x = clamp(pl.x + CAM_SIDE, -STREET + 0.4, STREET - 0.4);
+  cam.eye = CAM_H + Math.sin(G.runPhase * 2) * 0.03 * Math.min(1, Math.hypot(G.vel.x, G.vel.z) / 4);
+}
 const NEAR = 0.3;
+// 通りのカーブと起伏（ブニョールの街は谷あいの坂の町）
+const curveX = (z) => 7 * Math.sin(z / 60) + 1.5 * Math.sin(z / 23 + 1.3);
+const curveD = (z) => (7 / 60) * Math.cos(z / 60) + (1.5 / 23) * Math.cos(z / 23 + 1.3);
+const elev = (z) => 2.8 * Math.sin(z / 75 + 0.6) + 0.8 * Math.sin(z / 31);
+const elevD = (z) => (2.8 / 75) * Math.cos(z / 75 + 0.6) + (0.8 / 31) * Math.cos(z / 31);
+function camSync() { cam.cx = curveX(cam.z); cam.cd = curveD(cam.z); cam.ey = elev(cam.z); cam.ed = elevD(cam.z); }
 function proj(x, y, z) {
   let r = z - cam.z;
   if (r < 0.2) r = 0.2;
-  const s = F / r;
-  return { x: W / 2 + (x - cam.x) * s, y: HZ + (cam.eye - y) * s, s };
+  const s = F / r, zz = cam.z + r;
+  const ox = curveX(zz) - cam.cx - cam.cd * r, oy = elev(zz) - cam.ey - cam.ed * r;
+  return { x: W / 2 + (x + ox - cam.x) * s, y: HZ + (cam.eye - y - oy) * s, s };
+}
+// 奥行き方向に分割して描く（カーブに沿わせるため）
+function strips(z0, z1, fn) {
+  let z = z0;
+  while (z < z1) {
+    const nz = Math.min(z1, z + 1.5 + (z - cam.z) * 0.12);
+    fn(z, Math.min(z1, nz + 0.25));
+    z = nz;
+  }
+}
+const hsh = (i) => { const s = Math.sin(i * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+// 壁面に文字を貼る（看板・通り名プレート）
+function wallText(sd, x, y0, y1, z0, z1, str, fg, weight = 800) {
+  if (Math.min(z0, z1) < cam.z + NEAR + 0.3) return;
+  const zl = sd < 0 ? z0 : z1, zr = sd < 0 ? z1 : z0;
+  const TL = proj(x, y1, zl), TR = proj(x, y1, zr), BL = proj(x, y0, zl);
+  if (Math.abs(TR.x - TL.x) < 10) return;
+  ctx.save();
+  ctx.transform(TR.x - TL.x, TR.y - TL.y, BL.x - TL.x, BL.y - TL.y, TL.x, TL.y);
+  ctx.scale(1 / 200, 1 / 40);
+  ctx.font = `${weight} 28px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(str).width;
+  ctx.translate(100, 21); ctx.scale(Math.min(1, 184 / w), 1);
+  ctx.fillStyle = fg; ctx.fillText(str, 0, 0);
+  ctx.restore();
 }
 function poly(pts, fill) {
   ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
@@ -228,36 +278,54 @@ const SIGNS = ['#b33a2a', '#2b5a8a', '#2e7a4b', '#d9a43a'].map(hex);
 const STONE = hex('#cdbfa6'), TRIM = hex('#f6f1e7'), DARKWIN = hex('#2a221d'), IRON = hex('#24221f');
 const TERRA = hex('#b0603a'), TERRA_D = hex('#6e3b25'), METAL = hex('#8d9196');
 let buildings = [], deco = [], spectators = [];
+const SHOPS = [['BAR', '#b33a2a'], ['FARMACIA', '#2e8b57'], ['PANADERÍA', '#b5762a'], ['ESTANCO', '#6b4a2a'], ['CAFETERÍA', '#2b5a8a'],
+  ['FERRETERÍA', '#555a60'], ['CARNICERÍA', '#9b2c2c'], ['PELUQUERÍA', '#7b4a8a'], ['FRUTERÍA', '#3f7d3a'], ['BAR', '#2b5a8a'],
+  ['HELADERÍA', '#3a9ab5'], ['KIOSKO', '#c0392b'], ['TABERNA', '#7a3a20'], ['ULTRAMARINOS', '#5a6b3a']];
+const BRICKS = ['#b5653f', '#a85a3a', '#c47a52', '#9c5b3e', '#b8704a'].map(hex);
+const TILES = ['#cfe0e6', '#d8e3d2', '#e6dcc8', '#d5dde8'].map(hex);
+const CLOTHES = ['#ffffff', '#3a6ea5', '#e05050', '#f2d24a', '#6abf69', '#f4a3c0', '#333333'];
 function genCity() {
   buildings = []; deco = []; spectators = [];
   for (const side of [-1, 1]) {
     let z = -14;
     while (z < LEN + 4) {
       const bays = choice([2, 2, 3, 3, 3, 4]), bw = rand(2.7, 3.3), len = bays * bw;
-      const floors = choice([3, 3, 4, 4, 4, 5]);
+      const r0 = Math.random();
+      const facade = r0 < 0.24 ? 'brick' : r0 < 0.32 ? 'tile' : 'stucco';
+      const floors = facade === 'brick' ? choice([4, 5, 5, 6]) : choice([3, 3, 4, 4, 4, 5]);
       const r = Math.random();
       const plasticTop = r < 0.45 ? 3.7 : r < 0.85 ? 6.7 : 0;
-      const b = { side, z1: z, z2: z + len, bays, bw, floors, h: 3.6 + (floors - 1) * 3 + 0.6,
-        wall: choice(WALLS), plinth: choice(PLINTHS), shutter: choice(SHUTTERS), blind: choice(BLINDS), door: choice(DOORS),
-        sign: choice(SIGNS), plasticTop, lamp: Math.random() < 0.4, ground: [], upper: [] };
-      for (let k = 0; k < bays; k++) b.ground.push(choice(['door', 'door', 'shop', 'window', 'garage']));
+      const b = { side, z1: z, z2: z + len, bays, bw, floors, h: 3.6 + (floors - 1) * 3 + 0.6, facade,
+        wall: facade === 'brick' ? choice(BRICKS) : facade === 'tile' ? choice(TILES) : choice(WALLS),
+        plinth: choice(PLINTHS), shutter: choice(SHUTTERS), blind: choice(BLINDS), door: choice(DOORS),
+        azulejo: Math.random() < 0.3, plasticTop, lamp: Math.random() < 0.4, ground: [], upper: [], antennas: [],
+        plate: Math.random() < 0.3 };
+      for (let k = 0; k < bays; k++) {
+        const t = choice(['door', 'door', 'shop', 'shop', 'window', 'garage']);
+        const shop = choice(SHOPS);
+        b.ground.push({ t, label: shop[0], col: hex(shop[1]), num: irand(1, 120) });
+      }
       for (let f = 1; f < floors; f++) {
         const row = [], y0 = 3.6 + (f - 1) * 3;
         const balconyRow = Math.random() < 0.65;
         for (let k = 0; k < bays; k++) {
           const covered = plasticTop > y0;
-          const el = { type: !covered && balconyRow ? 'balcony' : 'window', blind: Math.random() < 0.2 ? 0 : rand(0.15, 0.85),
-            plant: Math.random() < 0.4, open: Math.random() < 0.7 };
-          if (el.type === 'balcony' && f <= 2 && Math.random() < 0.3) {
+          const bal = !covered && balconyRow;
+          const el = { type: bal ? 'balcony' : 'window', blind: Math.random() < 0.2 ? 0 : rand(0.15, 0.85),
+            plant: Math.random() < 0.4, open: Math.random() < 0.7, ac: Math.random() < 0.2,
+            flag: bal && Math.random() < 0.2 ? choice(['es', 'val', 'es', 'val', 'tomato']) : null,
+            laundry: bal && Math.random() < 0.14 ? Array.from({ length: irand(3, 5) }, () => ({ c: choice(CLOTHES), w: rand(0.18, 0.32), h: rand(0.3, 0.6) })) : null };
+          if (bal && f <= 2 && Math.random() < 0.32) {
             const zc = z + (k + 0.5) * bw;
             const p = makePerson(side * (STREET - 0.4), zc);
-            p.spect = true; p.baseY = y0; p.waterT = rand(2, 9);
+            p.spect = true; p.baseY = y0; p.waterT = rand(2, 9); p.hose = Math.random() < 0.4; p.hoseT = rand(0, 6);
             el.spect = p; spectators.push(p);
           }
           row.push(el);
         }
         b.upper.push(row);
       }
+      for (let i = 0; i < irand(0, 3); i++) b.antennas.push({ z: z + rand(0.5, len - 0.5), dish: Math.random() < 0.4, d: rand(1, 3) });
       buildings.push(b);
       z += len;
     }
@@ -266,7 +334,6 @@ function genCity() {
   for (let z = 6; z < LEN; z += rand(10, 15)) deco.push({ kind: 'bunting', z, y: rand(7.2, 8.6) });
   for (let z = 12; z < LEN; z += rand(14, 22)) deco.push({ kind: 'cable', z, y: rand(6, 7.5), dz: rand(-2, 2) });
 }
-
 // ================= ゲーム状態 =================
 let G = null;
 let phase = 'title';
@@ -287,7 +354,10 @@ function makePerson(x, z) {
     shirt: choice(SHIRTS), shorts: choice(SHORTS), shoes: choice(SHOES),
     goggles: Math.random() < 0.5, gog: choice(['#58c4ff', '#222222', '#9fe8ff', '#ffcc33']),
     head: Math.random() < 0.18 ? choice(['cap', 'bandana', 'swimcap']) : null, headC: choice(['#d42a1c', '#1f4e8c', '#f2f2f2', '#2e8b57', '#ffcc00']),
-    beard: !female && Math.random() < 0.3,
+    beard: !female && Math.random() < 0.35 ? (Math.random() < 0.4 ? 2 : 1) : 0,
+    build: female ? rand(0.9, 1.08) : rand(0.92, 1.22), socks: Math.random() < 0.45, stripe: Math.random() < 0.3,
+    eye: choice([hex('#5a3b22'), hex('#3b2a1a'), hex('#4f6b3a'), hex('#3d6a8f'), hex('#6b4a2a')]),
+    lip: female ? choice([hex('#c4605a'), hex('#b04a4a'), hex('#c77a6a')]) : mixArr(choice(SKINS), hex('#a05050'), 0.4),
   };
 }
 function newWorld() {
@@ -300,10 +370,19 @@ function newWorld() {
     trucks: [], truckPlan: [9, 20, 31, 42, 52], level: 0.1, msgs: [], shake: 0, flash: 0, hurt: 0, lastCount: -1,
   };
   cam.x = 0; cam.z = 0; cam.eye = 1.6;
+  pl.x = 0; pl.z = 4;
+  G.me = { kind: 'me', x: 0, z: 4, skin: hex('#e8b996'), hair: hex('#3b2618'), shorts: hex('#25466b'), shoes: hex('#d9d2c5'), shirt: hex('#f7f5ef'), stain: 0, blots: [] };
   for (let i = 0; i < 125; i++) G.persons.push(makePerson(rand(-WALK + 0.3, WALK - 0.3), rand(4.5, LEN - 4)));
   for (let i = 0; i < 30; i++) G.persons.push(makePerson(rand(-WALK, WALK), rand(LEN - 25, LEN - 3)));
   for (let i = 0; i < 260; i++) addDecal(rand(-WALK, WALK), rand(-5, LEN), rand(0.2, 0.6));
   for (let i = 0; i < 5; i++) addHeap(rand(-3.2, 3.2), rand(5, 30), irand(2, 4));
+  // 遠景の群衆（約2万人が集まる祭りの密度を表現）
+  G.crowd = [];
+  for (let i = 0; i < 480; i++) {
+    const st = Math.random();
+    G.crowd.push({ kind: 'filler', x: rand(-WALK + 0.2, WALK - 0.2), z: rand(10, LEN), h: rand(0.9, 1.06), sp: rand(3, 7), ph: rand(0, 6), arm: Math.random() < 0.35,
+      skin: choice(SKINS), hair: choice(HAIRS), shorts: choice(SHORTS), shirt: mixArr(choice(SHIRTS), STAIN, st < 0.5 ? st : st * 0.6) });
+  }
 }
 function addDecal(x, z, r) {
   G.decals.push({ x: clamp(x, -WALK, WALK), z, r, c: choice(REDS), rot: rand(0, 3) });
@@ -351,10 +430,10 @@ function startCountdown() {
   phase = 'countdown'; G.timer = 0;
   showScreen(null);
   $('touch').classList.toggle('hidden', !isTouch);
-  stick.x = stick.y = 0; G.aim = { x: W / 2, y: H * 0.42 };
+  stick.x = stick.y = stick.mag = 0; G.aim = { x: W / 2, y: H * 0.42 };
   setCrowd(0.05); musicOff();
   spawnTruck(62);
-  cam.x = 2.4;
+  pl.x = 2.4; pl.z = 4; followCam();
 }
 function startBattle() {
   phase = 'battle'; G.elapsed = 0; G.flash = 1; G.shake = 0.6;
@@ -422,7 +501,7 @@ const TRIVIA = [
 
 // ================= 入力 =================
 const keys = {};
-const stick = { x: 0, y: 0 };
+const stick = { x: 0, y: 0, mag: 0 };
 const AIM_SENS = 1.5;
 let throwPointer = null, aimPointer = null, aimLast = { x: 0, y: 0 };
 let stickPointer = null, stickOrigin = { x: 0, y: 0 }, firePointer = null;
@@ -448,15 +527,24 @@ function toLogical(e) {
   return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
 }
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// ---- 入力（PC：マウス／スマホ：nazka と同じく 左45%＝移動スティック、右＝スワイプで照準、右下＝投げるボタン） ----
+const joyEl = $('joy'), knob = $('knob');
+const STICK_R = 55;
 canvas.addEventListener('pointerdown', (e) => {
   initAudio();
-  if (!inPlay()) return;
   if (e.pointerType === 'touch') {
-    // スマホ：右側のスワイプで照準を動かす
-    aimPointer = e.pointerId; aimLast = { x: e.clientX, y: e.clientY };
+    if (!inPlay() && phase !== 'countdown') return;
+    e.preventDefault();
+    if (e.clientX < window.innerWidth * 0.45 && stickPointer === null) {
+      stickPointer = e.pointerId; stickOrigin = { x: e.clientX, y: e.clientY };
+      joyEl.style.left = e.clientX + 'px'; joyEl.style.top = e.clientY + 'px'; joyEl.classList.add('on');
+    } else if (aimPointer === null) {
+      aimPointer = e.pointerId; aimLast = { x: e.clientX, y: e.clientY };
+    }
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     return;
   }
+  if (!inPlay()) return;
   G.aim = toLogical(e);
   throwPointer = e.pointerId;
   G.holding = true; G.fireT = 0;   // 押した瞬間に投げる（押しっぱなしで連投）
@@ -464,6 +552,14 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G) return;
+  if (e.pointerId === stickPointer) {
+    let dx = (e.clientX - stickOrigin.x) / STICK_R, dy = (e.clientY - stickOrigin.y) / STICK_R;
+    const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    stick.x = dx; stick.y = dy; stick.mag = Math.min(1, m);
+    knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`;
+    return;
+  }
   if (e.pointerId === aimPointer) {
     const r = canvas.getBoundingClientRect();
     const k = (W / r.width) * AIM_SENS;
@@ -477,37 +573,14 @@ canvas.addEventListener('pointermove', (e) => {
 const endPointer = (e) => {
   if (e.pointerId === throwPointer) { throwPointer = null; if (G) G.holding = false; }
   if (e.pointerId === aimPointer) aimPointer = null;
+  if (e.pointerId === stickPointer) {
+    stickPointer = null; stick.x = stick.y = stick.mag = 0;
+    knob.style.transform = ''; joyEl.classList.remove('on');
+  }
 };
 window.addEventListener('pointerup', endPointer);
 window.addEventListener('pointercancel', endPointer);
-
-// ---- スマホ：左側のバーチャルスティック ----
-const zone = $('stickZone'), base = $('stickBase'), knob = $('stickKnob');
-const STICK_R = 55;
-zone.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); initAudio();
-  stickPointer = e.pointerId; stickOrigin = { x: e.clientX, y: e.clientY };
-  base.style.left = e.clientX + 'px'; base.style.top = e.clientY + 'px';
-  base.classList.add('active'); knob.style.transform = 'translate(-50%,-50%)';
-  try { zone.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
-});
-zone.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== stickPointer) return;
-  let dx = e.clientX - stickOrigin.x, dy = e.clientY - stickOrigin.y;
-  const d = Math.hypot(dx, dy);
-  if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
-  stick.x = dx / STICK_R; stick.y = dy / STICK_R;
-  if (Math.hypot(stick.x, stick.y) < 0.15) stick.x = stick.y = 0;
-  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-});
-const stickEnd = (e) => {
-  if (e.pointerId !== stickPointer) return;
-  stickPointer = null; stick.x = stick.y = 0;
-  base.classList.remove('active'); knob.style.transform = 'translate(-50%,-50%)';
-};
-zone.addEventListener('pointerup', stickEnd);
-zone.addEventListener('pointercancel', stickEnd);
-// ---- スマホ：右下の投げるボタン ----
+// ---- 右下の投げるボタン ----
 const fireBtn = $('fireBtn');
 fireBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault(); initAudio();
@@ -521,9 +594,21 @@ const fireEnd = (e) => {
 };
 fireBtn.addEventListener('pointerup', fireEnd);
 fireBtn.addEventListener('pointercancel', fireEnd);
-$('btnStart').addEventListener('click', startRules);
-$('btnGo').addEventListener('click', startCountdown);
-$('btnRetry').addEventListener('click', startCountdown);
+// ---- 全画面・横画面 ----
+function goFullscreen() {
+  if (!isTouch) return;
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req && !document.fullscreenElement) {
+    try {
+      const pr = req.call(el, { navigationUI: 'hide' });
+      if (pr && pr.then) pr.then(() => { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }).catch(() => {});
+    } catch (err) { /* noop */ }
+  }
+}
+$('btnStart').addEventListener('click', () => { goFullscreen(); startRules(); });
+$('btnGo').addEventListener('click', () => { goFullscreen(); startCountdown(); });
+$('btnRetry').addEventListener('click', () => { goFullscreen(); startCountdown(); });
 $('btnShare').addEventListener('click', () => {
   const s = `🍅ラ・トマティーナ🍅 60秒で 当てた${G.hits}／受けた${G.received}（合計${score()}）！ ${location.href}`;
   const done = () => { $('btnShare').textContent = 'コピーしました！'; setTimeout(() => { $('btnShare').textContent = '結果をコピー'; }, 1500); };
@@ -572,19 +657,19 @@ function doThrow() {
   if (foul) { G.fouls++; sfx.foul(); addMsg('反則！ 号砲の後に投げた！', '#ffd54a', 2); }
   const target = pickTarget(G.aim.x, G.aim.y);
   const tp = target ? { x: target.x, y: 1.3, z: target.z } : rayWorld(G.aim.x, G.aim.y);
-  const s = { x: cam.x + 0.35, y: cam.eye - 0.35, z: cam.z + 0.4 };
+  const s = { x: pl.x + 0.3, y: 1.85, z: pl.z + 0.2 };
   const dist = Math.hypot(tp.x - s.x, tp.z - s.z);
   G.projs.push({ kind: 'player', sx: s.x, sy: s.y, sz: s.z, tx: tp.x, ty: tp.y, tz: tp.z, x: s.x, y: s.y, z: s.z,
     t: 0, dur: 0.2 + dist * 0.017, arc: 0.3 + dist * 0.035, target, whole: false, wall: tp.wall, spin: rand(0, 6), foul });
   sfx.throw();
 }
 function enemyThrow(fx, fy, fz) {
-  const dist = Math.hypot(fx - cam.x, fz - cam.z);
+  const dist = Math.hypot(fx - pl.x, fz - pl.z);
   const dur = 0.65 + dist * 0.032;
   const lead = Math.random() < 0.55 ? rand(0.5, 1.0) : 0;
-  const tx = clamp(cam.x + G.vel.x * dur * lead + rand(-0.55, 0.55), -WALK, WALK);
-  const tz = cam.z + G.vel.z * dur * lead + rand(-0.5, 0.5);
-  G.projs.push({ kind: 'enemy', sx: fx, sy: fy, sz: fz, tx, ty: 1.45, tz, x: fx, y: fy, z: fz,
+  const tx = clamp(pl.x + G.vel.x * dur * lead + rand(-0.55, 0.55), -WALK, WALK);
+  const tz = pl.z + G.vel.z * dur * lead + rand(-0.5, 0.5);
+  G.projs.push({ kind: 'enemy', sx: fx, sy: fy, sz: fz, tx, ty: 1.3, tz, x: fx, y: fy, z: fz,
     t: 0, dur, arc: 0.4 + dist * 0.04, spin: rand(0, 6), whole: false });
 }
 function ambientThrow(from) {
@@ -615,28 +700,34 @@ function hitPerson(per, pr) {
 // 被弾：画面に飛沫が飛び散る
 function getHit(pr) {
   G.received++;
-  const P = proj(pr.x, pr.y, Math.max(pr.z, cam.z + 0.5));
-  const ix = clamp(P.x, 160, W - 160), iy = clamp(P.y, 120, H - 160);
-  for (let i = 0; i < 55; i++) {
-    const a = rand(0, TAU), sp = rand(250, 1100);
-    G.particles.push({ x: ix, y: iy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 150, g: 1400, life: rand(0.35, 0.7), r: rand(4, 16), c: choice(SPLASH) });
+  const me = G.me;
+  me.stain = Math.min(1, me.stain + 0.06);
+  me.blots.push({ dx: rand(-0.16, 0.16), dy: rand(1.02, 1.42), r: rand(0.05, 0.1) });
+  if (me.blots.length > 14) me.blots.shift();
+  const P = proj(pl.x + rand(-0.1, 0.1), rand(1.2, 1.7), pl.z);
+  const ix = P.x, iy = P.y;
+  for (let i = 0; i < 45; i++) {
+    const a = rand(0, TAU), sp = rand(150, 700);
+    const seed = Math.random() < 0.15;
+    G.particles.push({ x: ix, y: iy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 200, g: 1300, life: rand(0.35, 0.7), r: seed ? rand(1.5, 3) : rand(3, 10), c: seed ? '#f1d48a' : choice(REDS) });
   }
-  G.fx.push({ x: ix, y: iy, life: 0.45, max: 0.45, r: rand(110, 160), rot: rand(0, TAU), spikes: Array.from({ length: 12 }, () => rand(0.55, 1.25)) });
-  for (let i = 0; i < 4; i++) {
-    G.drops.push({ x: ix + rand(-200, 200), y: iy + rand(-120, 120), r: rand(10, 24), vy: rand(20, 70), life: rand(0.8, 1.4), max: 1.4 });
+  G.fx.push({ x: ix, y: iy, life: 0.4, max: 0.4, r: rand(55, 80), rot: rand(0, TAU), spikes: Array.from({ length: 12 }, () => rand(0.55, 1.25)) });
+  for (let i = 0; i < 2; i++) {
+    G.drops.push({ x: rand(60, W - 60), y: rand(60, H - 120), r: rand(8, 16), vy: rand(20, 70), life: rand(0.6, 1.0), max: 1.0 });
   }
-  if (G.drops.length > 16) G.drops.splice(0, G.drops.length - 16);
+  if (G.drops.length > 10) G.drops.splice(0, G.drops.length - 10);
   G.hurt = 1;
   G.shake = Math.max(G.shake, 0.35);
   sfx.hitme();
   G.floats = G.floats.filter((f) => !f.recv);
-  G.floats.push({ x: W / 2, y: H / 2 + 70, t: `被弾！ ${G.received}`, color: '#ffb3a8', life: 1, recv: true });
+  G.floats.push({ x: ix, y: iy - 90, t: `被弾！ ${G.received}`, color: '#ffb3a8', life: 1, recv: true });
   if (G.received % 10 === 0) addMsg(`${G.received}発 受けた！ 真っ赤だ！`, '#ffb3a8', 1.4);
 }
 
 // ================= 更新 =================
 function update(dt) {
   if (!G) return;
+  camSync();
   G.t += dt;
   if (phase === 'countdown') {
     G.timer += dt;
@@ -673,41 +764,47 @@ function updatePlayer(dt) {
   if (keys.w || keys.arrowup) mz += 1;
   if (keys.s || keys.arrowdown) mz -= 1;
   mx = clamp(mx + stick.x, -1, 1); mz = clamp(mz - stick.y, -1, 1);
+  const dash = stick.mag > 0.92 || keys.shift ? 1.3 : 1;
   if (G.stun > 0) { G.stun -= dt; mx = mz = 0; }
   if (phase === 'countdown') mx = mz = 0;
-  const vx = mx * 4.3;
-  let vz = mz > 0 ? 5.8 * mz : mz * 3.8;
+  const vx = mx * 4.3 * dash;
+  let vz = (mz > 0 ? 5.8 * mz : mz * 3.8) * dash;
   // 群衆をかき分ける
   for (const p of G.persons) {
-    const rel = p.z - cam.z;
-    if (rel > -0.4 && rel < 1.0 && Math.abs(p.x - cam.x) < 0.55) {
+    const rel = p.z - pl.z;
+    if (rel > -0.5 && rel < 1.0 && Math.abs(p.x - pl.x) < 0.6) {
       if (vz > 0 && rel > 0) vz *= 0.45;
-      p.x += (p.x >= cam.x ? 1 : -1) * dt * 2.8; p.homeX = p.x;
+      p.x += (p.x >= pl.x ? 1 : -1) * dt * 2.8; p.homeX = p.x;
+    }
+    // カメラとプレイヤーの間に入った人はよける
+    if (rel > -CAM_BACK - 0.5 && rel <= -0.5 && Math.abs(p.x - lerp(pl.x, cam.x, -rel / CAM_BACK)) < 0.7) {
+      p.x += (p.x >= pl.x ? 1 : -1) * dt * 2.2; p.homeX = p.x;
     }
   }
   G.vel.x = lerp(G.vel.x, vx, Math.min(1, dt * 10));
   G.vel.z = lerp(G.vel.z, vz, Math.min(1, dt * 8));
-  cam.x = clamp(cam.x + G.vel.x * dt, -WALK + 0.2, WALK - 0.2);
-  const oz = cam.z;
-  cam.z = clamp(cam.z + G.vel.z * dt, 0, LEN - 14);
-  G.dist += Math.abs(cam.z - oz);
+  pl.x = clamp(pl.x + G.vel.x * dt, -WALK + 0.2, WALK - 0.2);
+  const oz = pl.z;
+  pl.z = clamp(pl.z + G.vel.z * dt, 3.5, LEN - 10);
+  G.dist += Math.abs(pl.z - oz);
+  G.me.x = pl.x; G.me.z = pl.z;
   const speed = Math.hypot(G.vel.x, G.vel.z);
   const prev = Math.sin(G.runPhase);
   G.runPhase += dt * speed * 2.1;
   if (speed > 1 && Math.sign(Math.sin(G.runPhase)) !== Math.sign(prev)) sfx.step();
-  cam.eye = 1.6 + Math.sin(G.runPhase * 2) * 0.035 * Math.min(1, speed / 4);
+  followCam();
   // 近くを通ったトマトの山を自動で拾う
   for (const h of G.heaps) {
     if (h.taken || G.ammo >= MAX_AMMO) continue;
-    if (Math.hypot(h.x - cam.x, h.z - (cam.z + 0.5)) < PICK_R) {
+    if (Math.hypot(h.x - pl.x, h.z - (pl.z + 0.3)) < PICK_R) {
       h.taken = true;
       const got = Math.min(h.n, MAX_AMMO - G.ammo);
       G.ammo += got; G.picked += got;
       sfx.pick();
-      addFloat(180, isTouch ? 150 : H - 90, `+${got} トマト`, '#9cff8a');
+      { const Q = proj(pl.x, 2.1, pl.z); addFloat(Q.x, Q.y, `+${got} トマト`, '#9cff8a'); }
     }
   }
-  G.heaps = G.heaps.filter((h) => !h.taken && h.z > cam.z - 5);
+  G.heaps = G.heaps.filter((h) => !h.taken && h.z > cam.z - 2);
   // 押しっぱなしで連投
   G.fireT -= dt; G.noAmmoT -= dt;
   if (G.throwAnim > 0) G.throwAnim -= dt;
@@ -719,7 +816,7 @@ function updatePersons(dt) {
   const prog = phase === 'battle' ? G.elapsed / BATTLE_DUR : 0;
   const passive = phase === 'title' || phase === 'rules' || phase === 'result';
   for (const p of G.persons) {
-    const rel = p.z - cam.z;
+    const rel = p.z - pl.z;
     p.wanderT -= dt;
     if (p.wanderT <= 0) {
       p.wanderT = rand(1.5, 4.5);
@@ -755,6 +852,18 @@ function updateSpectators(dt) {
     if (rel < 0 || rel > 60) continue;
     p.bob += dt * p.bobSp;
     p.cheer = Math.sin(G.t * 0.7 + p.bobSp) > 0.2;
+    // ホースで通りに水をまく住民
+    if (p.hose && rel < 45) {
+      p.hoseT += dt;
+      if (p.hoseT % 7 < 3.2) {
+        const sd = Math.sign(p.x);
+        const P = proj(p.x - sd * 0.9, p.baseY + 1.2, p.z);
+        for (let i = 0; i < 2; i++) {
+          G.particles.push({ x: P.x, y: P.y, vx: -sd * rand(0.9, 1.6) * P.s * 2.2 + rand(-10, 10), vy: rand(-0.4, 0.1) * P.s * 2, g: P.s * 9,
+            life: rand(0.5, 0.8), r: rand(0.8, 1.6) * Math.max(1, P.s * 0.03), c: choice(['rgba(190,230,255,.75)', 'rgba(220,244,255,.85)']) });
+        }
+      }
+    }
     p.waterT -= dt;
     if (p.waterT <= 0) {
       p.waterT = rand(4, 10);
@@ -768,15 +877,16 @@ function updateSpectators(dt) {
   }
 }
 function spawnTruck(ahead) {
-  const z = Math.min(cam.z + ahead, LEN - 2);
-  G.trucks.push({ kind: 'truck', x: rand(-0.6, 0.6), z, speed: 6.5, warned: false, dumpD: 0, throwT: 1, hitDone: false,
+  const z = Math.min(pl.z + ahead, LEN - 2);
+  G.trucks.push({ kind: 'truck', x: rand(-0.6, 0.6), z, speed: 6.5, box: choice(['#d8792a', '#e0a92a', '#2c5f9e', '#c43c2c', '#6d7a84']), cab: choice(['#f2f2ef', '#c8322a', '#2a5ea8', '#e8e2d0']),
+    plate: `${irand(1000, 9999)} ${choice(['BCD', 'FGH', 'KLM', 'JNP', 'HTR', 'GZX'])}`, warned: false, dumpD: 0, throwT: 1, hitDone: false,
     riders: [makePerson(0, 0), makePerson(0, 0), makePerson(0, 0)] });
 }
 function updateTrucks(dt) {
   for (const t of G.trucks) {
     const move = t.speed * dt;
     t.z -= move;
-    const rel = t.z - cam.z;
+    const rel = t.z - pl.z;
     if (!t.warned && rel < 50) { t.warned = true; sfx.horn(); if (inPlay()) addMsg('トマトのトラックが来たぞ！ 道に落ちたトマトを拾え！', '#ffe14d', 2.2); }
     // 荷台からトマトを道路にばらまく
     t.dumpD += move;
@@ -786,15 +896,15 @@ function updateTrucks(dt) {
       for (let i = 0; i < 3; i++) addDecal(t.x + rand(-1.6, 1.6), t.z + rand(8, 10), rand(0.4, 0.9));
       G.level = Math.min(1, G.level + 0.01);
     }
-    t.riders.forEach((r, i) => { r.bob += dt * 6; r.throwAnim -= dt; r.x = t.x - 0.8 + i * 0.8; r.z = t.z + 4.5; });
+    t.riders.forEach((r, i) => { r.bob += dt * 6; r.throwAnim -= dt; r.x = t.x - 0.8 + i * 0.8; r.z = t.z + 4.5; r.goggles = true; });
     if (phase === 'battle' && rel < 30 && rel > 3) {
       t.throwT -= dt;
-      if (t.throwT <= 0) { t.throwT = rand(0.6, 1.3); const r = choice(t.riders); r.throwAnim = 0.35; enemyThrow(r.x, 3.9, r.z); }
+      if (t.throwT <= 0) { t.throwT = rand(0.6, 1.3); const r = choice(t.riders); r.throwAnim = 0.35; enemyThrow(r.x, 4.3, r.z); }
     }
-    if (inPlay() && !t.hitDone && cam.z > t.z - 0.5 && cam.z < t.z + 9.3 && Math.abs(cam.x - t.x) < 1.75) {
+    if (inPlay() && !t.hitDone && pl.z > t.z - 0.5 && pl.z < t.z + 9.3 && Math.abs(pl.x - t.x) < 1.75) {
       t.hitDone = true;
       G.truckHits++; G.stun = 2; G.shake = 1; sfx.bump();
-      cam.x = clamp(t.x + (cam.x >= t.x ? 1 : -1) * 2.0, -WALK + 0.2, WALK - 0.2);
+      pl.x = clamp(t.x + (pl.x >= t.x ? 1 : -1) * 2.0, -WALK + 0.2, WALK - 0.2);
       addMsg('トラックにぶつかった！ 2秒動けない…', '#ff8a7a', 2.2);
     }
   }
@@ -815,7 +925,7 @@ function updateProjs(dt) {
 }
 function land(pr) {
   if (pr.kind === 'enemy') {
-    if (inPlay() && Math.hypot(cam.x - pr.tx, cam.z - pr.tz) < 0.72) { getHit(pr); return; }
+    if (inPlay() && Math.hypot(pl.x - pr.tx, pl.z - pr.tz) < 0.72) { getHit(pr); return; }
     addDecal(pr.tx, pr.tz + 0.3, rand(0.2, 0.4));
     if (inPlay()) sfx.whiz();
     return;
@@ -851,6 +961,7 @@ function draw() {
   ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0);
   ctx.clearRect(0, 0, W, H);
   if (!G) return;
+  camSync();
   ctx.save();
   if (G.shake > 0) ctx.translate(rand(-1, 1) * G.shake * 14, rand(-1, 1) * G.shake * 10);
   drawSky();
@@ -865,6 +976,8 @@ function draw() {
   for (const t of G.trucks) if (t.z + 10 > lo && t.z < hi) list.push(t);
   for (const p of G.projs) if (p.z > lo) list.push(p);
   for (const d of deco) if (d.z > lo && d.z < hi) list.push(d);
+  for (const f of G.crowd) if (f.z > cam.z + 28 && f.z < hi) list.push(f);
+  if (phase !== 'title' && phase !== 'rules' && phase !== 'result') list.push(G.me);
   list.sort((a, b) => b.z - a.z);
   for (const o of list) {
     if (o.kind === 'person') drawPerson(o, 0);
@@ -872,70 +985,158 @@ function draw() {
     else if (o.kind === 'heap') drawHeap(o);
     else if (o.kind === 'bunting') drawBunting(o);
     else if (o.kind === 'cable') drawCable(o);
+    else if (o.kind === 'filler') drawFiller(o);
+    else if (o.kind === 'me') drawPlayer(o);
     else drawProj(o);
   }
   for (const p of G.particles) circle(p.x, p.y, p.r, p.c);
   ctx.restore();
   if (phase === 'title' || phase === 'rules' || phase === 'result') return;
-  drawHand();
   drawHitFx();
+  const fullW = W;
+  ctx.save(); ctx.translate(SAFE_L, 0); W = fullW - SAFE_L - SAFE_R;
   drawHUD();
+  W = fullW; ctx.restore();
   if (G.flash > 0) { ctx.fillStyle = `rgba(255,250,230,${G.flash * 0.8})`; ctx.fillRect(0, 0, W, H); }
+}
+function ridge(layer, x) {
+  if (layer === 0) return 150 + 30 * Math.sin(x * 0.006 + 1) + 14 * Math.sin(x * 0.021) + 6 * Math.sin(x * 0.07);
+  if (layer === 1) return 105 + 26 * Math.sin(x * 0.009 + 2.1) + 10 * Math.sin(x * 0.033 + 1) + 4 * Math.sin(x * 0.11);
+  return 64 + 22 * Math.sin(x * 0.012 + 2.4) + 9 * Math.sin(x * 0.05) + 3 * Math.sin(x * 0.17);
 }
 function drawSky() {
   const g = ctx.createLinearGradient(0, 0, 0, HZ);
-  g.addColorStop(0, '#3d8ad6'); g.addColorStop(0.7, '#a9d0ec'); g.addColorStop(1, '#dce8ee');
+  g.addColorStop(0, '#2f7fd0'); g.addColorStop(0.65, '#9fcaea'); g.addColorStop(1, '#e2ecef');
   ctx.fillStyle = g; ctx.fillRect(-40, -40, W + 80, HZ + 42);
-  // 遠くの山並み（ブニョールを囲む山）
-  const off = -cam.x * 3;
-  ctx.fillStyle = '#a9b8b4';
-  ctx.beginPath(); ctx.moveTo(-60, HZ + 2);
-  for (let x = -60; x <= W + 60; x += 20) ctx.lineTo(x, HZ - 95 - 35 * Math.sin((x - off) * 0.008 + 1) - 14 * Math.sin((x - off) * 0.027));
-  ctx.lineTo(W + 60, HZ + 2); ctx.fill();
-  ctx.fillStyle = '#93a48a';
-  ctx.beginPath(); ctx.moveTo(-60, HZ + 2);
-  for (let x = -60; x <= W + 60; x += 16) ctx.lineTo(x, HZ - 62 - 22 * Math.sin((x - off * 1.4) * 0.012 + 2.4) - 9 * Math.sin((x - off) * 0.05));
-  ctx.lineTo(W + 60, HZ + 2); ctx.fill();
-  // 丘の上の城（ブニョール城）
-  const cx = W * 0.7 + off * 1.4, cy = HZ - 62 - 22 * Math.sin((W * 0.7) * 0.012 + 2.4) - 18;
-  ctx.fillStyle = '#b8a888';
-  ctx.fillRect(cx - 40, cy, 80, 22);
-  for (let i = 0; i < 9; i++) ctx.fillRect(cx - 40 + i * 9.5, cy - 5, 5, 5);
-  ctx.fillRect(cx - 8, cy - 22, 18, 24);
-  for (let i = 0; i < 3; i++) ctx.fillRect(cx - 8 + i * 7, cy - 27, 4, 5);
+  const off = -cam.cd * F - cam.x * 2, vo = cam.ed * F;
+  // 薄い雲
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  for (let i = 0; i < 6; i++) {
+    const x = ((i * 233 + off * 0.3 + G.t * 3) % (W + 400) + W + 400) % (W + 400) - 200;
+    ellipse(x, 40 + i * 13, 90 + i * 12, 7, 'rgba(255,255,255,0.35)');
+    ellipse(x + 50, 44 + i * 13, 60, 5, 'rgba(255,255,255,0.25)');
+  }
+  const layers = [['#a7b6bf', 0.5], ['#b5a27c', 0.8], ['#8c8f5e', 1.0]];
+  for (let L = 0; L < 3; L++) {
+    const o = off * layers[L][1];
+    ctx.fillStyle = layers[L][0];
+    ctx.beginPath(); ctx.moveTo(-60, HZ + 60);
+    for (let x = -60; x <= W + 60; x += 12) ctx.lineTo(x, HZ + vo - ridge(L, x - o));
+    ctx.lineTo(W + 60, HZ + 60); ctx.fill();
+    if (L === 1) {
+      // 乾いた山肌の段々畑
+      ctx.strokeStyle = 'rgba(120,95,60,0.35)'; ctx.lineWidth = 1;
+      for (let k = 1; k < 7; k++) {
+        ctx.beginPath();
+        for (let x = -60; x <= W + 60; x += 16) { const y = HZ + vo - ridge(L, x - o) + k * 11 + Math.sin(x * 0.05 + k) * 2; if (x === -60) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+      // セメント工場（サイロと煙突）
+      const fx = W * 0.2 + o, fy = HZ + vo - ridge(L, W * 0.2) + 26;
+      ctx.fillStyle = '#c9c4ba';
+      for (let i = 0; i < 4; i++) ctx.fillRect(fx + i * 13, fy - 30, 10, 32);
+      ctx.fillStyle = '#b3aea4'; ctx.fillRect(fx - 24, fy - 14, 24, 16); ctx.fillRect(fx + 54, fy - 18, 30, 20);
+      ctx.fillStyle = '#d7d2c8'; ctx.fillRect(fx + 90, fy - 62, 6, 64);
+      ctx.fillStyle = '#c0392b'; ctx.fillRect(fx + 90, fy - 62, 6, 4);
+      for (let i = 0; i < 5; i++) { const t = (G.t * 0.15 + i / 5) % 1; ellipse(fx + 93 + t * 60, fy - 66 - t * 30, 6 + t * 16, 4 + t * 8, `rgba(235,235,235,${0.5 * (1 - t)})`); }
+    }
+    if (L === 2) {
+      // 松と低木
+      for (let i = 0; i < 90; i++) {
+        const x = ((hsh(i) * (W + 200) + o) % (W + 200) + W + 200) % (W + 200) - 100;
+        const y = HZ + vo - ridge(L, x - o) + 4 + hsh(i + 50) * 34;
+        circle(x, y, 2 + hsh(i + 9) * 3, hsh(i + 3) < 0.5 ? '#4e6a3a' : '#5f7a44');
+      }
+      // ブニョール城（城壁と主塔）
+      const cx = W * 0.66 + o, cy = HZ + vo - ridge(L, W * 0.66) - 2;
+      ctx.fillStyle = '#c4b291';
+      ctx.fillRect(cx - 52, cy - 14, 104, 16);
+      for (let i = 0; i < 11; i++) ctx.fillRect(cx - 52 + i * 9.8, cy - 19, 5, 5);
+      ctx.fillRect(cx - 60, cy - 24, 14, 26); ctx.fillRect(cx + 46, cy - 22, 14, 24);
+      ctx.fillStyle = '#bba887'; ctx.fillRect(cx - 12, cy - 44, 24, 46);
+      for (let i = 0; i < 4; i++) ctx.fillRect(cx - 12 + i * 6.5, cy - 49, 4, 5);
+      ctx.fillStyle = '#5a4a3a'; ctx.fillRect(cx - 3, cy - 34, 5, 8); ctx.fillRect(cx - 54, cy - 15, 3, 5);
+      // 白い家並み（斜面の集落）
+      for (let i = 0; i < 26; i++) {
+        const x = cx - 220 + hsh(i + 200) * 180, y = HZ + vo - ridge(L, x - o) + 8 + hsh(i + 300) * 22;
+        ctx.fillStyle = hsh(i + 400) < 0.7 ? '#efe7d8' : '#e2c9a0'; ctx.fillRect(x, y, 9 + hsh(i) * 8, 7);
+        ctx.fillStyle = '#b0603a'; ctx.fillRect(x - 1, y - 2, 11 + hsh(i) * 8, 2.5);
+      }
+    }
+  }
+}
+function drawPalm(x, z, h, fog) {
+  const B = proj(x, 0, z), T = proj(x + 0.5, h, z);
+  ctx.strokeStyle = col(hex('#7a6248'), fog); ctx.lineWidth = Math.max(1, 0.3 * B.s);
+  ctx.beginPath(); ctx.moveTo(B.x, B.y); ctx.quadraticCurveTo(B.x, (B.y + T.y) / 2, T.x, T.y); ctx.stroke();
+  ctx.strokeStyle = col(hex('#4f7a3a'), fog); ctx.lineWidth = Math.max(1, 0.12 * B.s);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU + 0.3, L = 2.4 * T.s;
+    const ex = T.x + Math.cos(a) * L, ey = T.y + Math.sin(a) * L * 0.4 + L * 0.35;
+    ctx.beginPath(); ctx.moveTo(T.x, T.y); ctx.quadraticCurveTo((T.x + ex) / 2, T.y - L * 0.25, ex, ey); ctx.stroke();
+  }
 }
 function drawFarEnd() {
   const rel = LEN + 4 - cam.z;
   if (rel > VIEW) {
-    // 霞んだ通りの奥
     const z = cam.z + VIEW;
-    const a = proj(-STREET, 0, z), b = proj(STREET, 13, z);
+    const a = proj(-STREET - 4, -1, z), b = proj(STREET + 4, 13, z);
     ctx.fillStyle = col(HAZE); ctx.fillRect(a.x, b.y, b.x - a.x, a.y - b.y);
     return;
   }
-  // 通りの終点：教会のある広場
-  const fog = fogAt(rel), z = LEN + 4;
-  const tz = z + 14, tf = fogAt(rel + 14);
-  box3(1, 5, 0, 31, tz, tz + 4, col(hex('#c99d6d'), tf), null, null, null);
-  const bel = [proj(1.6, 24, tz), proj(4.4, 27.5, tz)];
+  // 通りの終点：サン・ペドロ教会のある広場（青タイルのドームはバレンシア地方の教会の特徴）
+  const z = LEN + 4, fog = fogAt(rel), tf = fogAt(rel + 12);
+  // ドーム
+  const dz = z + 12;
+  box3(-5.5, -0.5, 0, 17, dz, dz + 6, col(hex('#d8c3a0'), tf), null, null, null);
+  const D = proj(-3, 17, dz);
+  ctx.beginPath(); ctx.ellipse(D.x, D.y, 2.6 * D.s, 3.0 * D.s, 0, Math.PI, TAU); ctx.fillStyle = col(hex('#2f6fb3'), tf); ctx.fill();
+  ctx.strokeStyle = col(hex('#9cc4ea'), tf); ctx.lineWidth = Math.max(0.6, 0.06 * D.s);
+  for (let i = 1; i < 8; i++) { const a = Math.PI + (i / 8) * Math.PI; ctx.beginPath(); ctx.moveTo(D.x, D.y - 3.0 * D.s); ctx.quadraticCurveTo(D.x + Math.cos(a) * 2.6 * D.s, D.y - 1.6 * D.s, D.x + Math.cos(a) * 2.6 * D.s, D.y); ctx.stroke(); }
+  for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.ellipse(D.x, D.y, 2.6 * D.s * Math.cos(k * 0.38), 3.0 * D.s * Math.sin(Math.PI / 2 - k * 0.38) * 0 + 3.0 * D.s * (1 - k * 0.25), 0, Math.PI, TAU); ctx.stroke(); }
+  const Lt = proj(-3, 20, dz); ctx.fillStyle = col(hex('#e8dcc0'), tf); ctx.fillRect(Lt.x - 0.4 * Lt.s, Lt.y, 0.8 * Lt.s, 1 * Lt.s);
+  // 鐘楼
+  const tz = z + 8;
+  box3(1.5, 5.3, 0, 22, tz, tz + 4, col(hex('#cfa978'), tf), null, null, null);
+  box3(1.9, 4.9, 22, 28, tz, tz + 3.6, col(hex('#d8b88a'), tf), null, null, null);
+  const bel1 = proj(2.3, 27, tz), bel2 = proj(4.5, 23.2, tz);
   ctx.fillStyle = col(hex('#3b2a20'), tf);
-  for (let i = 0; i < 2; i++) { const w = (bel[1].x - bel[0].x) / 2; rrect(bel[0].x + i * w + w * 0.15, bel[1].y, w * 0.7, bel[0].y - bel[1].y, w * 0.35); ctx.fill(); }
-  poly([proj(0.8, 31, tz), proj(5.2, 31, tz), proj(3, 35.5, tz)], col(TERRA, tf));
-  const L = proj(-STREET - 6, 0, z), R = proj(STREET + 6, 14, z);
-  ctx.fillStyle = col(hex('#e2cfac'), fog); ctx.fillRect(L.x, R.y, R.x - L.x, L.y - R.y);
-  const d1 = proj(-1.2, 4.2, z), d2 = proj(1.2, 0, z);
-  ctx.fillStyle = col(hex('#3e2c22'), fog); rrect(d1.x, d1.y, d2.x - d1.x, d2.y - d1.y, (d2.x - d1.x) * 0.5); ctx.fill();
-  const rw = proj(0, 8.5, z); circle(rw.x, rw.y, rw.s * 1.1, col(hex('#7d5b45'), fog)); circle(rw.x, rw.y, rw.s * 0.8, col(hex('#5b6f86'), fog));
-  for (let i = -4; i <= 4; i += 2) { if (Math.abs(i) < 2) continue; const w1 = proj(i - 0.5, 10.5, z), w2 = proj(i + 0.5, 8.5, z); ctx.fillStyle = col(DARKWIN, fog); ctx.fillRect(w1.x, w1.y, w2.x - w1.x, w2.y - w1.y); }
-  const e1 = proj(-STREET - 6, 14.3, z), e2 = proj(STREET + 6, 13.7, z);
-  ctx.fillStyle = col(TERRA, fog); ctx.fillRect(e1.x, e1.y, e2.x - e1.x, e2.y - e1.y);
+  for (let i = 0; i < 2; i++) { const w = (bel2.x - bel1.x) / 2; rrect(bel1.x + i * w + w * 0.15, bel1.y, w * 0.7, bel2.y - bel1.y, w * 0.35); ctx.fill(); }
+  const cp = proj(3.4, 28, tz);
+  ctx.beginPath(); ctx.ellipse(cp.x, cp.y, 1.4 * cp.s, 1.8 * cp.s, 0, Math.PI, TAU); ctx.fillStyle = col(hex('#2f6fb3'), tf); ctx.fill();
+  const cr = proj(3.4, 30.8, tz); ctx.strokeStyle = col(IRON, tf); ctx.lineWidth = Math.max(0.6, 0.08 * cr.s);
+  ctx.beginPath(); ctx.moveTo(cr.x, cr.y); ctx.lineTo(cr.x, cr.y - 1.2 * cr.s); ctx.moveTo(cr.x - 0.4 * cr.s, cr.y - 0.8 * cr.s); ctx.lineTo(cr.x + 0.4 * cr.s, cr.y - 0.8 * cr.s); ctx.stroke();
+  // 広場を囲む建物
+  for (const [x0, x1, h, c] of [[-16, -3.2, 13, '#efe2c8'], [3.2, 16, 12, '#e8d2b0']]) {
+    box3(x0, x1, -1, h, z, z + 6, col(hex(c), fog), null, null, null);
+    for (let fl = 1; fl < 4; fl++) for (let xx = x0 + 1.2; xx < x1 - 0.8; xx += 2.4) {
+      const a = proj(xx, fl * 3.1 + 2.2, z), b = proj(xx + 1, fl * 3.1 + 0.4, z);
+      ctx.fillStyle = col(DARKWIN, fog); ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.fillStyle = col(hex('#3f6b4b'), fog); ctx.fillRect(a.x - (b.x - a.x) * 0.35, a.y, (b.x - a.x) * 0.3, b.y - a.y); ctx.fillRect(b.x + (b.x - a.x) * 0.05, a.y, (b.x - a.x) * 0.3, b.y - a.y);
+    }
+    const e1 = proj(x0, h + 0.3, z), e2 = proj(x1, h - 0.2, z);
+    ctx.fillStyle = col(TERRA, fog); ctx.fillRect(e1.x, e1.y, e2.x - e1.x, e2.y - e1.y);
+  }
+  // 教会の正面（バロック風の石造りファサード）
+  const cz = z + 2;
+  box3(-3.2, 3.2, -1, 15, cz, cz + 4, col(hex('#dcc6a0'), fogAt(rel + 2)), null, null, null);
+  const f2 = fogAt(rel + 2);
+  poly([proj(-3.4, 15, cz), proj(3.4, 15, cz), proj(0, 18, cz)], col(hex('#d2ba92'), f2));
+  for (const xx of [-2.6, 2.2]) { const a = proj(xx, 14, cz), b = proj(xx + 0.4, 0, cz); ctx.fillStyle = col(hex('#c4ab82'), f2); ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y); }
+  const d1 = proj(-1.2, 4.5, cz), d2 = proj(1.2, 0, cz);
+  ctx.fillStyle = col(hex('#4a3020'), f2); rrect(d1.x, d1.y, d2.x - d1.x, d2.y - d1.y, (d2.x - d1.x) * 0.5); ctx.fill();
+  const rw = proj(0, 9.5, cz); circle(rw.x, rw.y, rw.s * 1.0, col(hex('#a88a62'), f2)); circle(rw.x, rw.y, rw.s * 0.72, col(hex('#4e6a8a'), f2));
+  const ni = proj(0, 12.8, cz); ctx.fillStyle = col(hex('#8a7050'), f2); rrect(ni.x - 0.5 * ni.s, ni.y - 0.9 * ni.s, ni.s, 1.8 * ni.s, 0.5 * ni.s); ctx.fill();
+  // ヤシの木
+  drawPalm(-4.3, z - 3, 8, fog);
+  drawPalm(4.4, z - 2, 9, fog);
 }
 function drawGround() {
   const n = cam.z + NEAR, f = cam.z + VIEW;
   const base = mixArr(PAVE, PULP, G.level * 0.85);
-  const g = ctx.createLinearGradient(0, HZ, 0, H);
-  g.addColorStop(0, col(HAZE)); g.addColorStop(0.06, col(base, 0.5)); g.addColorStop(0.3, col(base)); g.addColorStop(1, col(base, 0, 0.92));
-  poly([proj(-WALK, 0, n), proj(WALK, 0, n), proj(WALK, 0, f), proj(-WALK, 0, f)], g);
+  const g = ctx.createLinearGradient(0, HZ - 40, 0, H);
+  g.addColorStop(0, col(HAZE)); g.addColorStop(0.12, col(base, 0.5)); g.addColorStop(0.35, col(base)); g.addColorStop(1, col(base, 0, 0.92));
+  strips(n, f, (a, b) => poly([proj(-WALK, 0, a), proj(WALK, 0, a), proj(WALK, 0, b), proj(-WALK, 0, b)], g));
   // 石畳の目地（走ると流れていく）
   ctx.strokeStyle = 'rgba(40,25,20,0.13)'; ctx.lineWidth = 1;
   ctx.beginPath();
@@ -944,15 +1145,27 @@ function drawGround() {
     const a = proj(-WALK, 0, z), b = proj(WALK, 0, z);
     ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
   }
-  for (let x = -WALK + 1; x < WALK; x += 1.1) { const a = proj(x, 0, n), b = proj(x, 0, cam.z + 30); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+  for (let x = -WALK + 1; x < WALK; x += 1.1) {
+    let first = true;
+    for (let z = n; z < cam.z + 30; z += 2) { const a = proj(x, 0, z); if (first) { ctx.moveTo(a.x, a.y); first = false; } else ctx.lineTo(a.x, a.y); }
+  }
   ctx.stroke();
+  // マンホール
+  for (let z = Math.ceil(cam.z / 23) * 23 + 7; z < cam.z + 40; z += 23) {
+    if (z < n + 1) continue;
+    const P = proj(1.2, 0.01, z), rel = z - cam.z;
+    ellipse(P.x, P.y, 0.35 * P.s, 0.35 * P.s * cam.eye / rel, col(hex('#4a4440'), fogAt(rel)));
+  }
   // 歩道と縁石
   const sw = mixArr(SIDEW, PULP, G.level * 0.5);
+  const g2 = ctx.createLinearGradient(0, HZ - 40, 0, H);
+  g2.addColorStop(0, col(HAZE)); g2.addColorStop(0.15, col(sw, 0.4)); g2.addColorStop(1, col(sw));
+  const curb = col(hex('#6f675e'));
   for (const sd of [-1, 1]) {
-    const g2 = ctx.createLinearGradient(0, HZ, 0, H);
-    g2.addColorStop(0, col(HAZE)); g2.addColorStop(0.08, col(sw, 0.4)); g2.addColorStop(1, col(sw));
-    poly([proj(sd * WALK, 0.13, n), proj(sd * STREET, 0.13, n), proj(sd * STREET, 0.13, f), proj(sd * WALK, 0.13, f)], g2);
-    wallRect(sd * WALK, 0, 0.13, n, f, col(hex('#6f675e')));
+    strips(n, f, (a, b) => {
+      poly([proj(sd * WALK, 0.13, a), proj(sd * STREET, 0.13, a), proj(sd * STREET, 0.13, b), proj(sd * WALK, 0.13, b)], g2);
+      wallRect(sd * WALK, 0, 0.13, a, b, curb);
+    });
     ctx.strokeStyle = 'rgba(40,25,20,0.12)'; ctx.beginPath();
     for (let z = Math.ceil(cam.z / 0.6) * 0.6; z < cam.z + 22; z += 0.6) {
       if (z < n) continue;
@@ -988,7 +1201,6 @@ function drawGround() {
     ctx.globalAlpha = 1;
   }
 }
-
 // ================= 描画：建物 =================
 function drawBuildings() {
   for (const b of buildings) {
@@ -1003,35 +1215,89 @@ function drawBuilding(b) {
   const k = sd > 0 ? 0.8 : 1.0;   // 右側は日陰
   const C = (a, kk = 1) => col(a, fog, k * kk);
   const len = b.z2 - b.z1;
+  const N = cam.z + NEAR;
   // 手前側の妻壁（高さの違いが見える）
   if (rel1 > NEAR) poly([proj(x, 0, b.z1), proj(x, b.h, b.z1), proj(x + sd * 10, b.h, b.z1), proj(x + sd * 10, 0, b.z1)], C(b.wall, 0.8));
   wallRect(x, 0, b.h, b.z1, b.z2, C(b.wall));
-  // 壁の汚れ（縦のしみ）
-  if (rel1 < 40) for (let i = 0; i < b.bays; i++) wallRect(x, 0.9, b.h - 0.5, b.z1 + i * b.bw + 0.05, b.z1 + i * b.bw + 0.18, `rgba(90,70,50,${0.06 * (1 - fog)})`);
-  wallRect(x, 0, 0.95, b.z1, b.z2, C(b.plinth));
   const detail = rel1 < 60, fine = rel1 < 28;
+  // 外壁の質感
+  if (fine && b.facade === 'brick') {
+    ctx.strokeStyle = `rgba(245,225,200,${0.22 * (1 - fog)})`; ctx.lineWidth = 1; ctx.beginPath();
+    for (let y = 1.2; y < b.h - 0.4; y += 0.3) { const a = proj(x, y, Math.max(b.z1, N)), c2 = proj(x, y, b.z2); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); }
+    ctx.stroke();
+  } else if (fine && b.facade === 'tile') {
+    ctx.strokeStyle = `rgba(255,255,255,${0.35 * (1 - fog)})`; ctx.lineWidth = 1; ctx.beginPath();
+    for (let y = 1.2; y < b.h - 0.4; y += 0.4) { const a = proj(x, y, Math.max(b.z1, N)), c2 = proj(x, y, b.z2); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); }
+    for (let z = b.z1 + 0.4; z < b.z2; z += 0.4) { if (z < N) continue; const a = proj(x, 1.0, z), c2 = proj(x, b.h - 0.4, z); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); }
+    ctx.stroke();
+  } else if (rel1 < 40) {
+    for (let i = 0; i < b.bays; i++) wallRect(x, 0.9, b.h - 0.5, b.z1 + i * b.bw + 0.05, b.z1 + i * b.bw + 0.18, `rgba(90,70,50,${0.06 * (1 - fog)})`);
+  }
+  // 建物の角の石積み（隅石）
+  if (detail && b.facade === 'stucco') for (let y = 0.95; y < b.h - 0.5; y += 0.6) wallRect(x, y, y + 0.48, b.z1, b.z1 + (Math.round(y / 0.6) % 2 ? 0.45 : 0.3), C(STONE, 0.95));
+  // 腰壁（タイル張りの家も多い）
+  wallRect(x, 0, 0.95, b.z1, b.z2, C(b.azulejo ? hex('#e8eef2') : b.plinth));
+  if (b.azulejo && fine) {
+    ctx.strokeStyle = C(hex('#2f5fa0')); ctx.lineWidth = 1; ctx.beginPath();
+    for (const y of [0.25, 0.5, 0.75, 0.93]) { const a = proj(x, y, Math.max(b.z1, N)), c2 = proj(x, y, b.z2); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); }
+    for (let z = b.z1 + 0.25; z < b.z2; z += 0.25) { if (z < N) continue; const a = proj(x, 0.02, z), c2 = proj(x, 0.93, z); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); }
+    ctx.stroke();
+    wallRect(x, 0.78, 0.9, b.z1, b.z2, C(hex('#2f5fa0'), 0.9));
+  }
+  wallRect(x, 0.95, 2.0, b.z1, b.z2, `rgba(60,45,35,${0.08 * (1 - fog)})`);
   const balconies = [];
   if (detail) {
     for (let f = 1; f < b.floors; f++) { const y = 3.6 + (f - 1) * 3; wallRect(x, y - 0.14, y + 0.04, b.z1, b.z2, C(b.wall, 0.86)); }
-    // 1階
+    // 1階（店・玄関・ガレージ）
     for (let i = 0; i < b.bays; i++) {
       const zc = b.z1 + (i + 0.5) * b.bw;
-      if (zc + 1.2 < cam.z + NEAR) continue;
-      const t = b.ground[i];
+      if (zc + 1.2 < N) continue;
+      const gd = b.ground[i], t = gd.t;
       if (t === 'door') {
         wallRect(x, 0, 2.8, zc - 0.7, zc + 0.7, C(STONE));
         wallRect(x, 0, 2.6, zc - 0.56, zc + 0.56, C(b.door));
-        if (fine) { wallRect(x, 0.3, 1.2, zc - 0.45, zc - 0.05, C(b.door, 0.8)); wallRect(x, 0.3, 1.2, zc + 0.05, zc + 0.45, C(b.door, 0.8)); wallRect(x, 1.45, 2.4, zc - 0.45, zc - 0.05, C(b.door, 0.8)); wallRect(x, 1.45, 2.4, zc + 0.05, zc + 0.45, C(b.door, 0.8)); }
+        if (fine) {
+          wallRect(x, 0.3, 1.2, zc - 0.45, zc - 0.05, C(b.door, 0.8)); wallRect(x, 0.3, 1.2, zc + 0.05, zc + 0.45, C(b.door, 0.8));
+          wallRect(x, 1.45, 2.4, zc - 0.45, zc - 0.05, C(b.door, 0.8)); wallRect(x, 1.45, 2.4, zc + 0.05, zc + 0.45, C(b.door, 0.8));
+          wallRect(x, 2.85, 3.1, zc - 0.25, zc + 0.25, C(hex('#f4f0e6')));
+          wallText(sd, x - sd * 0.01, 2.85, 3.1, zc - 0.25, zc + 0.25, String(gd.num), C(hex('#2f5fa0')));
+        }
       } else if (t === 'shop' || t === 'garage') {
         wallRect(x, 0, 2.95, zc - 1.2, zc + 1.2, C(STONE));
         wallRect(x, 0.02, 2.7, zc - 1.08, zc + 1.08, C(METAL, t === 'garage' ? 0.85 : 1));
         if (fine) { for (let y = 0.2; y < 2.7; y += 0.18) wallRect(x, y, y + 0.04, zc - 1.08, zc + 1.08, C(METAL, 0.75)); }
-        if (t === 'shop') wallRect(x, 2.9, 3.35, zc - 1.1, zc + 1.1, C(b.sign));
+        if (t === 'shop') {
+          wallRect(x, 2.9, 3.4, zc - 1.15, zc + 1.15, C(gd.col));
+          if (rel1 < 45) wallText(sd, x - sd * 0.01, 2.92, 3.38, zc - 1.1, zc + 1.1, gd.label, C(hex('#fff8e8')));
+          if (gd.label === 'FARMACIA' && detail) {
+            // 緑十字の突き出し看板
+            const xo = x - sd * 0.7;
+            box3(Math.min(x - sd * 0.15, xo), Math.max(x - sd * 0.15, xo), 3.5, 4.2, zc - 1.0, zc - 0.92, C(hex('#2fb34f')), C(hex('#238a3c')), null, null);
+            if (zc - 1.0 > N) {
+              const P = proj(lerp(x, xo, 0.55), 3.85, zc - 1.0);
+              ctx.fillStyle = 'rgba(235,255,235,0.95)';
+              ctx.fillRect(P.x - 0.08 * P.s, P.y - 0.25 * P.s, 0.16 * P.s, 0.5 * P.s); ctx.fillRect(P.x - 0.22 * P.s, P.y - 0.08 * P.s, 0.44 * P.s, 0.16 * P.s);
+            }
+          }
+          if (gd.label === 'ESTANCO' && detail && zc - 0.9 > N) {
+            const xo = x - sd * 0.6;
+            box3(Math.min(x - sd * 0.15, xo), Math.max(x - sd * 0.15, xo), 3.5, 4.1, zc - 0.98, zc - 0.9, C(hex('#7a4b26')), C(hex('#5e3a1d')), null, null);
+            const P = proj(lerp(x, xo, 0.55), 3.8, zc - 0.98);
+            ctx.font = `800 ${Math.max(6, 0.45 * P.s)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffd34a'; ctx.fillText('T', P.x, P.y);
+          }
+        }
       } else {
         wallRect(x, 0.95, 2.55, zc - 0.6, zc + 0.6, C(STONE));
         wallRect(x, 1.05, 2.45, zc - 0.5, zc + 0.5, C(DARKWIN));
-        if (fine) { ctx.strokeStyle = C(IRON); ctx.lineWidth = Math.max(0.6, proj(x, 1, zc).s * 0.025); ctx.beginPath(); for (let zz = zc - 0.4; zz <= zc + 0.41; zz += 0.16) { if (zz < cam.z + NEAR) continue; const a = proj(x, 1.05, zz), c2 = proj(x, 2.45, zz); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); } ctx.stroke(); }
+        if (fine) { ctx.strokeStyle = C(IRON); ctx.lineWidth = Math.max(0.6, proj(x, 1, zc).s * 0.025); ctx.beginPath(); for (let zz = zc - 0.4; zz <= zc + 0.41; zz += 0.16) { if (zz < N) continue; const a = proj(x, 1.05, zz), c2 = proj(x, 2.45, zz); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); } ctx.stroke(); }
       }
+    }
+    // 通り名プレート（陶板）
+    if (b.plate && rel1 < 35 && b.z1 + 0.3 > N) {
+      wallRect(x - sd * 0.01, 3.0, 3.45, b.z1 + 0.3, b.z1 + 1.3, C(hex('#f4f0e6')));
+      wallRect(x - sd * 0.015, 3.0, 3.06, b.z1 + 0.3, b.z1 + 1.3, C(hex('#2f5fa0')));
+      wallRect(x - sd * 0.015, 3.39, 3.45, b.z1 + 0.3, b.z1 + 1.3, C(hex('#2f5fa0')));
+      wallText(sd, x - sd * 0.02, 3.06, 3.39, b.z1 + 0.35, b.z1 + 1.25, 'C/ del Cid', C(hex('#1f3f80')));
     }
     // 上階の窓
     for (let f = 1; f < b.floors; f++) {
@@ -1039,10 +1305,10 @@ function drawBuilding(b) {
       for (let i = 0; i < b.bays; i++) {
         const el = b.upper[f - 1][i];
         const zc = b.z1 + (i + 0.5) * b.bw;
-        if (zc + 1.2 < cam.z + NEAR) continue;
+        if (zc + 1.2 < N) continue;
         const bal = el.type === 'balcony';
         const top = y0 + 2.35, bot = bal ? y0 + 0.02 : y0 + 0.95, hw = bal ? 0.52 : 0.46;
-        wallRect(x, bot - 0.1, top + 0.14, zc - hw - 0.1, zc + hw + 0.1, C(TRIM));
+        wallRect(x, bot - 0.1, top + 0.14, zc - hw - 0.1, zc + hw + 0.1, C(b.facade === 'brick' ? STONE : TRIM));
         wallRect(x, bot, top, zc - hw, zc + hw, C(DARKWIN));
         if (fine) wallRect(x, bot + 0.1, top - 0.1, zc - hw + 0.05, zc - hw + 0.3, `rgba(170,200,220,${0.22 * (1 - fog)})`);
         const bl = el.blind * (top - bot);
@@ -1050,10 +1316,18 @@ function drawBuilding(b) {
           wallRect(x, top - bl, top, zc - hw, zc + hw, C(b.blind));
           if (fine) for (let y = top - bl + 0.1; y < top; y += 0.14) wallRect(x, y, y + 0.03, zc - hw, zc + hw, C(b.blind, 0.82));
         }
-        if (el.open) {
+        if (el.open && b.facade !== 'brick') {
           wallRect(x, bot, top, zc - hw - 0.55, zc - hw - 0.1, C(b.shutter));
           wallRect(x, bot, top, zc + hw + 0.1, zc + hw + 0.55, C(b.shutter));
           if (fine) for (let y = bot + 0.15; y < top; y += 0.2) { wallRect(x, y, y + 0.05, zc - hw - 0.55, zc - hw - 0.1, C(b.shutter, 0.75)); wallRect(x, y, y + 0.05, zc + hw + 0.1, zc + hw + 0.55, C(b.shutter, 0.75)); }
+        }
+        // エアコンの室外機
+        if (el.ac && fine) {
+          const z0 = zc + hw + (el.open && b.facade !== 'brick' ? 0.65 : 0.2);
+          if (z0 + 0.8 < b.z2) {
+            box3(Math.min(x, x - sd * 0.3), Math.max(x, x - sd * 0.3), y0 + 0.2, y0 + 0.75, z0, z0 + 0.8, C(hex('#dededa')), C(hex('#c4c4c0')), C(hex('#e8e8e4')), C(hex('#aaaaa6')));
+            if (z0 > N) { const P = proj(x - sd * 0.3, y0 + 0.48, z0 + 0.4); circle(P.x, P.y, 0.17 * P.s, C(hex('#8a8a86'))); }
+          }
         }
         if (bal) balconies.push({ y0, zc, el });
       }
@@ -1068,7 +1342,7 @@ function drawBuilding(b) {
     if (fine) {
       ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1; ctx.beginPath();
       for (let zz = b.z1 + 0.4; zz < b.z2; zz += 0.55) {
-        if (zz < cam.z + NEAR) continue;
+        if (zz < N) continue;
         const a = proj(px, 0.1, zz), c2 = proj(px, b.plasticTop - 0.2, zz + 0.12);
         ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y);
       }
@@ -1082,21 +1356,29 @@ function drawBuilding(b) {
     const xo = x - sd * 0.78;
     const z0 = zc - 0.88, z1 = zc + 0.88;
     box3(Math.min(x, xo), Math.max(x, xo), y0 - 0.14, y0 + 0.02, z0, z1, C(STONE), C(STONE, 0.9), C(STONE, 1.05), C(STONE, 0.65));
+    // 洗濯物
+    if (el.laundry && fine) {
+      const lx = x - sd * 0.3;
+      let zz = zc - 0.7;
+      const a = proj(lx, y0 + 1.9, Math.max(zc - 0.75, N)), c2 = proj(lx, y0 + 1.9, zc + 0.75);
+      limb(a.x, a.y, c2.x, c2.y, 1, C(hex('#dddddd')));
+      for (const cl of el.laundry) { wallRect(lx, y0 + 1.9 - cl.h, y0 + 1.9, zz, zz + cl.w, C(hex(cl.c))); zz += cl.w + 0.06; }
+    }
     if (el.spect) drawPerson(el.spect, y0 + 0.02);
     if (fine) {
       const P0 = proj(xo, y0, zc);
       ctx.strokeStyle = C(IRON); ctx.lineWidth = Math.max(0.6, P0.s * 0.022); ctx.beginPath();
       for (let zz = z0; zz <= z1 + 0.01; zz += 0.14) {
-        if (zz < cam.z + NEAR) continue;
+        if (zz < N) continue;
         const a = proj(xo, y0, zz), c2 = proj(xo, y0 + 1.0, zz); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y);
       }
       for (const zz of [z0, z1]) {
-        if (zz < cam.z + NEAR) continue;
+        if (zz < N) continue;
         for (let t = 0; t <= 1.001; t += 0.25) { const xx = lerp(x, xo, t); const a = proj(xx, y0, zz), c2 = proj(xx, y0 + 1.0, zz); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); }
       }
       ctx.stroke();
       ctx.lineWidth = Math.max(0.8, P0.s * 0.045); ctx.beginPath();
-      const zs = Math.max(z0, cam.z + NEAR);
+      const zs = Math.max(z0, N);
       let a = proj(x, y0 + 1.0, zs); ctx.moveTo(a.x, a.y);
       a = proj(xo, y0 + 1.0, zs); ctx.lineTo(a.x, a.y);
       a = proj(xo, y0 + 1.0, z1); ctx.lineTo(a.x, a.y);
@@ -1104,7 +1386,7 @@ function drawBuilding(b) {
       ctx.stroke();
       if (el.plant) {
         for (const dz of [-0.5, 0.45]) {
-          if (zc + dz < cam.z + NEAR) continue;
+          if (zc + dz < N) continue;
           const p = proj(xo + sd * 0.05, y0 + 1.08, zc + dz);
           ellipse(p.x, p.y, p.s * 0.2, p.s * 0.12, C(hex('#3f7d3a')));
           for (let j = 0; j < 4; j++) circle(p.x + (j - 1.5) * p.s * 0.09, p.y - p.s * 0.08 + (j % 2) * p.s * 0.05, p.s * 0.04, C(hex('#e23b4e')));
@@ -1113,6 +1395,23 @@ function drawBuilding(b) {
       }
     } else {
       wallRect(xo, y0, y0 + 1.0, z0, z1, `rgba(30,28,26,${0.35 * (1 - fog)})`);
+    }
+    // 手すりに掛けた旗（スペイン国旗・バレンシア州旗）
+    if (el.flag && detail) {
+      const fx = xo - sd * 0.03, ya = y0 + 1.0, yb = y0 - 0.55, za = zc - 0.62, zb = zc + 0.62;
+      const wave = Math.sin(G.t * 2 + zc) * 0.05;
+      if (el.flag === 'es') {
+        wallRect(fx, ya - 0.39, ya, za, zb, C(hex('#c60b1e')));
+        wallRect(fx, yb + 0.39, ya - 0.39, za, zb + wave, C(hex('#ffc400')));
+        wallRect(fx, yb, yb + 0.39, za, zb + wave, C(hex('#c60b1e')));
+      } else if (el.flag === 'val') {
+        wallRect(fx, yb, ya, za, zb + wave, C(hex('#fcdd09')));
+        for (let s = 0; s < 4; s++) { const zz = za + 0.14 + s * 0.28; wallRect(fx - sd * 0.005, yb, ya - 0.3, zz, zz + 0.14, C(hex('#da121a'))); }
+        wallRect(fx - sd * 0.006, ya - 0.3, ya, za, zb + wave, C(hex('#0f47af')));
+      } else {
+        wallRect(fx, yb, ya, za, zb + wave, C(hex('#f6f3ec')));
+        if (zc > N + 1) { const P = proj(fx, (ya + yb) / 2, zc); circle(P.x, P.y, 0.35 * P.s, C(TOM)); circle(P.x, P.y - 0.33 * P.s, 0.1 * P.s, C(hex('#3d8b37'))); }
+      }
     }
   }
   // 街灯
@@ -1125,16 +1424,28 @@ function drawBuilding(b) {
       const tp = proj(x - sd * 0.6, 5.0, zl); ellipse(tp.x, tp.y, tp.s * 0.16, tp.s * 0.06, C(IRON));
     }
   }
-  // 瓦の軒
-  const xe = x - sd * 0.55;
-  box3(Math.min(x, xe), Math.max(x, xe), b.h - 0.38, b.h - 0.12, b.z1, b.z2, C(TERRA), C(TERRA, 0.9), C(TERRA), C(TERRA_D));
-  if (fine) {
+  // 軒（瓦）／レンガの建物は平らな屋上の手すり
+  const xe = x - sd * (b.facade === 'brick' ? 0.15 : 0.55);
+  if (b.facade === 'brick') box3(Math.min(x, xe), Math.max(x, xe), b.h - 0.6, b.h, b.z1, b.z2, C(b.wall, 0.9), C(b.wall, 0.8), C(b.wall), C(b.wall, 0.6));
+  else box3(Math.min(x, xe), Math.max(x, xe), b.h - 0.38, b.h - 0.12, b.z1, b.z2, C(TERRA), C(TERRA, 0.9), C(TERRA), C(TERRA_D));
+  if (fine && b.facade !== 'brick') {
     ctx.strokeStyle = C(TERRA_D); ctx.lineWidth = 1; ctx.beginPath();
     for (let zz = b.z1 + 0.2; zz < b.z2; zz += 0.25) {
-      if (zz < cam.z + NEAR) continue;
+      if (zz < N) continue;
       const a = proj(xe, b.h - 0.38, zz), c2 = proj(xe, b.h - 0.12, zz); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y);
     }
     ctx.stroke();
+  }
+  // 屋上のアンテナとパラボラ
+  if (detail) for (const an of b.antennas) {
+    if (an.z < N + 1) continue;
+    const ax = x + sd * an.d;
+    const a = proj(ax, b.h, an.z), t = proj(ax, b.h + 1.8, an.z);
+    ctx.strokeStyle = `rgba(60,60,60,${0.8 * (1 - fog)})`; ctx.lineWidth = Math.max(0.5, 0.03 * a.s);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(t.x, t.y);
+    for (let i = 0; i < 3; i++) { const yy = t.y + i * 0.25 * a.s, w = (0.6 - i * 0.12) * a.s; ctx.moveTo(t.x - w, yy); ctx.lineTo(t.x + w, yy); }
+    ctx.stroke();
+    if (an.dish) { const d = proj(ax - sd * 0.6, b.h + 0.6, an.z + 0.4); ellipse(d.x, d.y, 0.22 * d.s, 0.32 * d.s, C(hex('#e4e4e0')), -0.3 * sd); }
   }
 }
 function drawWallDecals() {
@@ -1173,9 +1484,18 @@ function drawCable(c) {
 }
 
 // ================= 描画：人物 =================
+// 付け根から先へ細くなる手足
+function taper(ax, ay, bx, by, w1, w2, c) {
+  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+  ctx.fillStyle = c; ctx.beginPath();
+  ctx.moveTo(ax + nx * w1 / 2, ay + ny * w1 / 2); ctx.lineTo(bx + nx * w2 / 2, by + ny * w2 / 2);
+  ctx.lineTo(bx - nx * w2 / 2, by - ny * w2 / 2); ctx.lineTo(ax - nx * w1 / 2, ay - ny * w1 / 2); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(ax, ay, Math.max(0.3, w1 / 2), 0, TAU); ctx.moveTo(bx + w2 / 2, by); ctx.arc(bx, by, Math.max(0.3, w2 / 2), 0, TAU); ctx.fill();
+}
 function drawPerson(p, baseY) {
   const rel = p.z - cam.z;
   if (rel < 0.7 || rel > VIEW) return;
+  if (baseY === 0 && rel < 2.2 && inPlay()) return;   // カメラ直前の人は描かない（視界をふさがないように）
   const P = proj(p.x, baseY, p.z);
   const u = P.s * p.hgt;
   if (P.x < -u || P.x > W + u || P.y - 2 * u > H) return;
@@ -1187,172 +1507,439 @@ function drawPerson(p, baseY) {
   const jump = (cheer ? Math.abs(Math.sin(t)) * 0.12 : Math.abs(sw) * (p.moving ? 0.05 : 0.02)) * u;
   const X = P.x + (p.hitT > 0 ? Math.sin(p.hitT * 40) * 0.03 * u : 0), Y = P.y - jump;
   const px = (dx) => X + dx * u, py = (dy) => Y - dy * u;
+  const B = p.build, sB = Math.sqrt(B);
+  const skinA = p.skin, skin = c(skinA), skinD = c(skinA, 0.78);
+  const shirtC = p.top === 'none' ? p.skin : mixArr(p.shirt, STAIN, p.stain * 0.85);
+  if (baseY === 0) ellipse(P.x, P.y, 0.3 * u * sB, 0.07 * u, `rgba(0,0,0,${0.22 * (1 - fog)})`);
+  // ---- 遠景：簡略描画 ----
+  if (u < 14) {
+    ctx.fillStyle = skin; ctx.fillRect(px(-0.15 * B), py(0.9), 0.3 * B * u, 0.9 * u);
+    ctx.fillStyle = c(p.shorts); ctx.fillRect(px(-0.17 * B), py(1.04), 0.34 * B * u, 0.4 * u);
+    ctx.fillStyle = c(shirtC); ctx.fillRect(px(-0.2 * B), py(1.46), 0.4 * B * u, 0.48 * u);
+    if (cheer || p.throwAnim > 0) { ctx.fillStyle = skin; ctx.fillRect(px(0.16 * B), py(1.95), 0.07 * u, 0.5 * u); }
+    circle(px(0), py(1.62), 0.11 * u, skin);
+    ctx.fillStyle = c(p.hair); ctx.fillRect(px(-0.11), py(1.74), 0.22 * u, 0.06 * u);
+    return;
+  }
+  const near = u > 42, mid = u > 22;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  if (baseY === 0) ellipse(P.x, P.y, 0.3 * u, 0.07 * u, `rgba(0,0,0,${0.22 * (1 - fog)})`);
-  const skin = c(p.skin), skinD = c(p.skin, 0.8);
-  const simple = u < 14;
-  // 脚
+  // ---- 脚 ----
   const stride = p.moving ? 1 : 0.35;
   for (const s of [-1, 1]) {
     const l = Math.max(0, s * sw) * 0.08 * stride;
-    const kx = s * 0.095 + s * sw * 0.02, ax = s * 0.09;
-    limb(px(s * 0.085), py(0.88), px(kx), py(0.5 + l), 0.125 * u, s > 0 ? skinD : skin);
-    limb(px(kx), py(0.5 + l), px(ax), py(0.1 + l), 0.092 * u, s > 0 ? skinD : skin);
-    if (!simple && u > 30) circle(px(kx), py(0.5 + l), 0.05 * u, s > 0 ? skinD : skin);
-    ellipse(px(ax + s * 0.01), py(0.045 + l), 0.07 * u, 0.045 * u, c(p.shoes));
+    const hx = px(s * 0.085 * B), hy = py(0.9);
+    const kx = px(s * (0.09 * B + sw * 0.015)), ky = py(0.5 + l);
+    const ax = px(s * 0.085), ay = py(0.1 + l);
+    const lc = s > 0 ? skinD : skin;
+    taper(hx, hy, kx, ky, 0.15 * u * B, 0.095 * u * sB, lc);
+    taper(kx, ky, ax, ay, 0.1 * u * sB, 0.055 * u, lc);
+    if (near) {
+      ellipse(kx + s * 0.01 * u, ky + 0.02 * u, 0.035 * u, 0.025 * u, c(skinA, 0.85));
+      ellipse(lerp(kx, ax, 0.3) - s * 0.015 * u, lerp(ky, ay, 0.3), 0.03 * u, 0.09 * u, c(skinA, s > 0 ? 0.84 : 1.06));
+    }
+    if (p.socks) taper(ax, ay - 0.06 * u, ax, ay + 0.01 * u, 0.062 * u, 0.06 * u, c(hex('#f2f2ee')));
+    // スニーカー（白い靴底）
+    ellipse(ax + s * 0.012 * u, ay + 0.045 * u, 0.075 * u, 0.028 * u, c(hex('#eeeeea')));
+    ellipse(ax + s * 0.01 * u, ay + 0.02 * u, 0.068 * u, 0.04 * u, c(p.shoes));
+    if (near) limb(ax - 0.02 * u, ay + 0.0 * u, ax + 0.025 * u, ay + 0.01 * u, 0.008 * u, c(hex('#f4f4f0')));
   }
-  // ショートパンツ
+  // ---- ショートパンツ ----
   const sl = p.female ? 0.74 : 0.6;
+  const wW = 0.155 * B, hW = 0.18 * B;
   ctx.fillStyle = c(p.shorts); ctx.beginPath();
-  ctx.moveTo(px(-0.155), py(1.04)); ctx.lineTo(px(0.155), py(1.04)); ctx.lineTo(px(0.18), py(sl)); ctx.lineTo(px(0.015), py(sl));
-  ctx.lineTo(px(0), py(0.83)); ctx.lineTo(px(-0.015), py(sl)); ctx.lineTo(px(-0.18), py(sl)); ctx.closePath(); ctx.fill();
-  if (!simple) { ctx.fillStyle = `rgba(0,0,0,${0.15 * (1 - fog)})`; ctx.fillRect(px(0.03), py(1.04), 0.15 * u, (1.04 - sl) * u); }
-  // 後ろ髪
+  ctx.moveTo(px(-wW), py(1.04)); ctx.lineTo(px(wW), py(1.04)); ctx.lineTo(px(hW), py(sl)); ctx.lineTo(px(0.015), py(sl - 0.01));
+  ctx.lineTo(px(0), py(0.83)); ctx.lineTo(px(-0.015), py(sl - 0.01)); ctx.lineTo(px(-hW), py(sl)); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = `rgba(0,0,0,${0.16 * (1 - fog)})`; ctx.fillRect(px(0.03), py(1.04), 0.15 * u * B, (1.04 - sl) * u);
+  ctx.fillStyle = c(p.shorts, 0.75); ctx.fillRect(px(-wW), py(1.04), 2 * wW * u, 0.04 * u);
+  if (p.stripe) { ctx.fillStyle = c(hex('#f4f4f0')); ctx.fillRect(px(-hW + 0.005), py(1.0), 0.025 * u, (1.0 - sl) * u); ctx.fillRect(px(hW - 0.03), py(1.0), 0.025 * u, (1.0 - sl) * u); }
+  if (near) { limb(px(-hW + 0.02), py(sl + 0.04), px(-0.03), py(sl + 0.035), 0.006 * u, c(p.shorts, 0.7)); limb(px(0.03), py(sl + 0.035), px(hW - 0.02), py(sl + 0.04), 0.006 * u, c(p.shorts, 0.7)); }
+  // ---- 後ろ髪 ----
   if (p.hairStyle === 'long' || p.hairStyle === 'bob') {
-    ctx.fillStyle = c(p.hair, 0.85); rrect(px(-0.11), py(1.68), 0.22 * u, (p.hairStyle === 'long' ? 0.38 : 0.22) * u, 0.05 * u); ctx.fill();
+    ctx.fillStyle = c(p.hair, 0.8); rrect(px(-0.115), py(1.7), 0.23 * u, (p.hairStyle === 'long' ? 0.4 : 0.22) * u, 0.06 * u); ctx.fill();
   }
-  // 胴体
-  const shw = p.female ? 0.17 : 0.2, wai = p.female ? 0.12 : 0.145, hip = p.female ? 0.165 : 0.155;
+  // ---- 胴体 ----
+  const shw = (p.female ? 0.168 : 0.2) * B, wai = (p.female ? 0.118 : 0.145) * B, hip = (p.female ? 0.168 : 0.155) * B;
   const torso = () => {
     ctx.beginPath();
-    ctx.moveTo(px(-shw), py(1.44)); ctx.quadraticCurveTo(px(0), py(1.48), px(shw), py(1.44));
+    ctx.moveTo(px(-shw), py(1.44)); ctx.quadraticCurveTo(px(0), py(1.49), px(shw), py(1.44));
     ctx.lineTo(px(shw - 0.025), py(1.3)); ctx.quadraticCurveTo(px(wai), py(1.13), px(hip), py(0.98));
     ctx.lineTo(px(-hip), py(0.98)); ctx.quadraticCurveTo(px(-wai), py(1.13), px(-shw + 0.025), py(1.3)); ctx.closePath();
   };
-  const shirtC = p.top === 'none' ? p.skin : mixArr(p.shirt, STAIN, p.stain * 0.85);
-  ctx.fillStyle = skinD; ctx.fillRect(px(-0.035), py(1.54), 0.07 * u, 0.12 * u);
+  // 首
+  taper(px(0), py(1.45), px(0), py(1.58), 0.085 * u * sB, 0.075 * u, skinD);
+  const lit = (col0) => {
+    const g = ctx.createLinearGradient(px(-shw), 0, px(shw), 0);
+    g.addColorStop(0, c(col0, 1.05)); g.addColorStop(0.5, c(col0)); g.addColorStop(1, c(col0, 0.76));
+    return g;
+  };
   if (p.top === 'tank') {
-    ctx.fillStyle = skin; torso(); ctx.fill();
-    ctx.fillStyle = c(shirtC); ctx.beginPath();
-    ctx.moveTo(px(-0.13), py(1.46)); ctx.lineTo(px(-0.08), py(1.46)); ctx.quadraticCurveTo(px(0), py(1.33), px(0.08), py(1.46)); ctx.lineTo(px(0.13), py(1.46));
+    ctx.fillStyle = lit(skinA); torso(); ctx.fill();
+    ctx.fillStyle = lit(shirtC); ctx.beginPath();
+    ctx.moveTo(px(-0.13 * B), py(1.46)); ctx.lineTo(px(-0.08 * B), py(1.46)); ctx.quadraticCurveTo(px(0), py(1.32), px(0.08 * B), py(1.46)); ctx.lineTo(px(0.13 * B), py(1.46));
     ctx.lineTo(px(shw - 0.035), py(1.28)); ctx.quadraticCurveTo(px(wai), py(1.13), px(hip), py(0.98)); ctx.lineTo(px(-hip), py(0.98));
     ctx.quadraticCurveTo(px(-wai), py(1.13), px(-shw + 0.035), py(1.28)); ctx.closePath(); ctx.fill();
   } else {
-    ctx.fillStyle = c(shirtC); torso(); ctx.fill();
-    if (p.top === 'tee') ellipse(px(0), py(1.45), 0.055 * u, 0.03 * u, skinD);
+    ctx.fillStyle = lit(shirtC); torso(); ctx.fill();
+    if (p.top === 'tee') { ctx.fillStyle = skinD; ctx.beginPath(); ctx.ellipse(px(0), py(1.46), 0.06 * u * sB, 0.035 * u, 0, 0, Math.PI); ctx.fill(); }
   }
-  if (!simple) {
-    ctx.save(); torso(); ctx.clip();
-    ctx.fillStyle = `rgba(0,0,0,${0.14 * (1 - fog)})`; ctx.fillRect(px(0.05), py(1.5), 0.3 * u, 0.6 * u);
-    if (p.top === 'none' && u > 30) {
-      ctx.strokeStyle = skinD; ctx.lineWidth = Math.max(0.6, 0.012 * u);
-      ctx.beginPath(); ctx.arc(px(-0.07), py(1.3), 0.07 * u, 0.2, Math.PI - 0.6); ctx.stroke();
-      ctx.beginPath(); ctx.arc(px(0.07), py(1.3), 0.07 * u, 0.6, Math.PI - 0.2); ctx.stroke();
-      limb(px(0), py(1.2), px(0), py(1.02), 0.01 * u, skinD);
-    } else if (u > 40) {
-      ctx.strokeStyle = `rgba(0,0,0,${0.08 * (1 - fog)})`; ctx.lineWidth = 0.01 * u;
-      ctx.beginPath(); ctx.moveTo(px(-0.1), py(1.25)); ctx.quadraticCurveTo(px(0), py(1.18), px(0.08), py(1.12)); ctx.stroke();
+  ctx.save(); torso(); ctx.clip();
+  if (p.top === 'none') {
+    // 胸と腹筋の陰影
+    ctx.strokeStyle = c(skinA, 0.8); ctx.lineWidth = Math.max(0.6, 0.012 * u);
+    ctx.beginPath(); ctx.moveTo(px(-0.14 * B), py(1.3)); ctx.quadraticCurveTo(px(-0.07 * B), py(1.24), px(-0.01), py(1.3)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px(0.01), py(1.3)); ctx.quadraticCurveTo(px(0.07 * B), py(1.24), px(0.14 * B), py(1.3)); ctx.stroke();
+    if (near) {
+      limb(px(0), py(1.22), px(0), py(1.02), 0.008 * u, c(skinA, 0.84));
+      for (const yy of [1.17, 1.11]) limb(px(-0.05), py(yy), px(0.05), py(yy), 0.006 * u, c(skinA, 0.88));
+      circle(px(0), py(1.04), 0.008 * u, c(skinA, 0.7));
+      circle(px(-0.08 * B), py(1.32), 0.008 * u, c(skinA, 0.65)); circle(px(0.08 * B), py(1.32), 0.008 * u, c(skinA, 0.65));
     }
-    for (const bl of p.blots) {
-      circle(px(bl.dx), py(bl.dy), bl.r * u, `rgba(190,22,12,${0.85 * (1 - fog)})`);
-      if (u > 30) circle(px(bl.dx + bl.r * 0.6), py(bl.dy - bl.r * 0.9), bl.r * u * 0.4, `rgba(190,22,12,${0.7 * (1 - fog)})`);
-    }
-    ctx.restore();
+  } else if (mid) {
+    // 濡れたシャツのしわ
+    ctx.strokeStyle = `rgba(0,0,0,${0.1 * (1 - fog)})`; ctx.lineWidth = Math.max(0.6, 0.008 * u);
+    ctx.beginPath();
+    ctx.moveTo(px(-0.12 * B), py(1.28)); ctx.quadraticCurveTo(px(-0.02), py(1.2), px(0.1 * B), py(1.14));
+    ctx.moveTo(px(-0.1 * B), py(1.1)); ctx.quadraticCurveTo(px(0), py(1.05), px(0.12 * B), py(1.02));
+    ctx.moveTo(px(0.05), py(1.38)); ctx.quadraticCurveTo(px(0.09 * B), py(1.3), px(0.06), py(1.22));
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255,255,255,${0.12 * (1 - fog)})`; ctx.beginPath(); ctx.ellipse(px(-0.08 * B), py(1.3), 0.04 * u, 0.1 * u, 0.3, 0, TAU); ctx.fill();
   }
-  // 腕
+  for (const bl of p.blots) {
+    circle(px(bl.dx * B), py(bl.dy), bl.r * u, `rgba(190,22,12,${0.85 * (1 - fog)})`);
+    if (mid) {
+      circle(px(bl.dx * B + bl.r * 0.6), py(bl.dy - bl.r * 0.9), bl.r * u * 0.4, `rgba(190,22,12,${0.7 * (1 - fog)})`);
+      ctx.fillStyle = `rgba(175,20,10,${0.55 * (1 - fog)})`; ctx.fillRect(px(bl.dx * B) - bl.r * u * 0.15, py(bl.dy), bl.r * u * 0.3, bl.r * u * 1.8);
+    }
+  }
+  ctx.restore();
+  // ---- 腕 ----
   for (const s of [-1, 1]) {
     let a1, a2;
     if (cheer) { a1 = 2.5 + 0.25 * Math.sin(G.t * 4 + s + p.bobSp); a2 = a1 + 0.35; }
     else if (s === 1 && p.throwAnim > 0) { const q = p.throwAnim / 0.35; a1 = q > 0.45 ? 2.7 : 1.8; a2 = q > 0.45 ? 3.9 : 1.9; }
-    else { const swing = s * sw * (p.moving ? 0.55 : 0.18); a1 = 0.12 + swing; a2 = 0.4 + swing * 1.4; }
+    else { const swing = s * sw * (p.moving ? 0.55 : 0.18); a1 = 0.14 + swing; a2 = 0.42 + swing * 1.4; }
     const sx = px(s * (shw - 0.025)), sy = py(1.42);
     const ex = sx + Math.sin(a1) * s * 0.29 * u, ey = sy + Math.cos(a1) * 0.29 * u;
-    const hx = ex + Math.sin(a2) * s * 0.26 * u, hy = ey + Math.cos(a2) * 0.26 * u;
+    const hx2 = ex + Math.sin(a2) * s * 0.25 * u, hy2 = ey + Math.cos(a2) * 0.25 * u;
     const sk = s > 0 ? skinD : skin;
-    limb(sx, sy, ex, ey, 0.085 * u, sk);
-    limb(ex, ey, hx, hy, 0.07 * u, sk);
-    circle(hx, hy, 0.048 * u, sk);
-    if (p.top === 'tee') limb(sx, sy, lerp(sx, ex, 0.42), lerp(sy, ey, 0.42), 0.115 * u, c(shirtC, s > 0 ? 0.86 : 1));
-    if (s === 1 && p.throwAnim > 0) circle(hx, hy - 0.03 * u, 0.065 * u, c(TOM));
+    taper(sx, sy, ex, ey, 0.1 * u * sB, 0.072 * u * sB, sk);
+    taper(ex, ey, hx2, hy2, 0.072 * u * sB, 0.052 * u, sk);
+    // 手（親指つき）
+    const hd = Math.atan2(hy2 - ey, hx2 - ex);
+    ellipse(hx2 + Math.cos(hd) * 0.035 * u, hy2 + Math.sin(hd) * 0.035 * u, 0.05 * u, 0.034 * u, sk, hd);
+    if (near) ellipse(hx2 + Math.cos(hd - s * 0.9) * 0.035 * u, hy2 + Math.sin(hd - s * 0.9) * 0.035 * u, 0.022 * u, 0.012 * u, c(skinA, 0.85), hd - s * 0.9);
+    if (p.top === 'tee') {
+      const mx = lerp(sx, ex, 0.45), my = lerp(sy, ey, 0.45);
+      taper(sx, sy, mx, my, 0.135 * u * sB, 0.115 * u * sB, c(shirtC, s > 0 ? 0.82 : 1));
+    }
+    if (s === 1 && p.throwAnim > 0) { circle(hx2, hy2 - 0.03 * u, 0.065 * u, c(TOM)); if (near) circle(hx2 - 0.02 * u, hy2 - 0.05 * u, 0.02 * u, 'rgba(255,255,255,.35)'); }
   }
-  // 頭
-  const hx = px(0), hy = py(1.6), rx = 0.088 * u, ry = 0.112 * u;
-  ellipse(hx - rx, hy + ry * 0.05, rx * 0.2, ry * 0.28, skinD);
-  ellipse(hx + rx, hy + ry * 0.05, rx * 0.2, ry * 0.28, skinD);
-  ellipse(hx, hy, rx, ry, skin);
-  if (!simple) {
-    ctx.save(); ctx.beginPath(); ctx.ellipse(hx, hy, rx, ry, 0, 0, TAU); ctx.clip();
-    ctx.fillStyle = `rgba(0,0,0,${0.12 * (1 - fog)})`; ctx.fillRect(hx + rx * 0.35, hy - ry, rx, ry * 2);
-    if (p.beard) { ctx.fillStyle = c(p.hair, 0.9); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.ellipse(hx, hy + ry * 0.55, rx * 1.05, ry * 0.55, 0, 0, Math.PI); ctx.fill(); ctx.globalAlpha = 1; }
+  // ---- 頭 ----
+  const hx = px(0), hy = py(1.62), rx = 0.087 * u, ry = 0.112 * u;
+  const headPath = () => {
+    ctx.beginPath();
+    ctx.ellipse(hx, hy - ry * 0.1, rx, ry * 0.9, 0, Math.PI, TAU);
+    ctx.quadraticCurveTo(hx + rx * 1.02, hy + ry * 0.4, hx + rx * 0.68, hy + ry * 0.78);
+    ctx.quadraticCurveTo(hx + rx * 0.35, hy + ry * 1.02, hx, hy + ry * 1.02);
+    ctx.quadraticCurveTo(hx - rx * 0.35, hy + ry * 1.02, hx - rx * 0.68, hy + ry * 0.78);
+    ctx.quadraticCurveTo(hx - rx * 1.02, hy + ry * 0.4, hx - rx, hy - ry * 0.1);
+    ctx.closePath();
+  };
+  // 耳
+  for (const s of [-1, 1]) {
+    ellipse(hx + s * rx * 0.98, hy + ry * 0.08, rx * 0.17, ry * 0.25, s > 0 ? skinD : skin);
+    if (near) ellipse(hx + s * rx * 0.98, hy + ry * 0.08, rx * 0.07, ry * 0.13, c(skinA, 0.75));
+  }
+  const hg = ctx.createLinearGradient(hx - rx, 0, hx + rx, 0);
+  hg.addColorStop(0, c(skinA, 1.05)); hg.addColorStop(0.55, skin); hg.addColorStop(1, c(skinA, 0.8));
+  ctx.fillStyle = hg; headPath(); ctx.fill();
+  if (mid) {
+    ctx.save(); headPath(); ctx.clip();
+    if (p.beard) { ctx.fillStyle = c(p.hair, 0.95); ctx.globalAlpha = p.beard === 2 ? 0.85 : 0.35; ctx.beginPath(); ctx.ellipse(hx, hy + ry * 0.62, rx * 1.05, ry * 0.5, 0, 0, Math.PI); ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.fillStyle = `rgba(0,0,0,${0.1 * (1 - fog)})`; ctx.beginPath(); ctx.ellipse(hx, hy + ry * 1.05, rx * 0.8, ry * 0.2, 0, 0, TAU); ctx.fill();
     ctx.restore();
   }
-  // 髪
-  const hc = c(p.hair);
-  const cap = () => { ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.18, rx * 1.07, ry * 0.88, 0, Math.PI, TAU); ctx.fill(); };
+  // ---- 髪 ----
+  const hc = c(p.hair), hcL = c(p.hair, 1.35);
+  const cap = (sc = 1) => { ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.2, rx * 1.07 * sc, ry * 0.86 * sc, 0, Math.PI, TAU); ctx.quadraticCurveTo(hx + rx * 0.5, hy - ry * 0.48, hx, hy - ry * 0.42); ctx.quadraticCurveTo(hx - rx * 0.6, hy - ry * 0.5, hx - rx * 1.07 * sc, hy - ry * 0.2); ctx.fill(); };
   ctx.fillStyle = hc;
   switch (p.hairStyle) {
-    case 'short': cap(); ctx.fillRect(hx - rx * 1.07, hy - ry * 0.2, rx * 0.25, ry * 0.35); ctx.fillRect(hx + rx * 0.82, hy - ry * 0.2, rx * 0.25, ry * 0.35); break;
-    case 'buzz': ctx.globalAlpha = 0.65; cap(); ctx.globalAlpha = 1; break;
-    case 'curly': for (let i = 0; i <= 6; i++) { const a = Math.PI + (i / 6) * Math.PI; circle(hx + Math.cos(a) * rx * 0.95, hy - ry * 0.25 + Math.sin(a) * ry * 0.75, rx * 0.36, hc); } break;
-    case 'bald': if (!simple) ellipse(hx - rx * 0.3, hy - ry * 0.6, rx * 0.3, ry * 0.15, 'rgba(255,255,255,0.25)'); break;
-    case 'long': case 'bob':
-      cap(); ctx.fillRect(hx - rx * 1.1, hy - ry * 0.3, rx * 0.3, ry * (p.hairStyle === 'long' ? 1.7 : 1.1)); ctx.fillRect(hx + rx * 0.8, hy - ry * 0.3, rx * 0.3, ry * (p.hairStyle === 'long' ? 1.7 : 1.1)); break;
-    case 'pony': cap(); ellipse(hx + rx * 1.05, hy - ry * 0.1, rx * 0.28, ry * 0.6, hc, -0.3); break;
-    case 'bun': cap(); circle(hx, hy - ry * 1.05, rx * 0.45, hc); break;
+    case 'short': cap(); ctx.fillRect(hx - rx * 1.06, hy - ry * 0.25, rx * 0.22, ry * 0.42); ctx.fillRect(hx + rx * 0.84, hy - ry * 0.25, rx * 0.22, ry * 0.42); break;
+    case 'buzz': ctx.globalAlpha = 0.6; cap(0.98); ctx.globalAlpha = 1; break;
+    case 'curly': for (let i = 0; i <= 7; i++) { const a = Math.PI + (i / 7) * Math.PI; circle(hx + Math.cos(a) * rx * 0.95, hy - ry * 0.25 + Math.sin(a) * ry * 0.78, rx * 0.34, hc); } break;
+    case 'bald': if (mid) ellipse(hx - rx * 0.3, hy - ry * 0.65, rx * 0.3, ry * 0.14, 'rgba(255,255,255,0.28)'); break;
+    case 'long': case 'bob': {
+      cap(1.03);
+      const hl = p.hairStyle === 'long' ? 1.85 : 1.15;
+      ctx.beginPath(); ctx.moveTo(hx - rx * 1.1, hy - ry * 0.3); ctx.quadraticCurveTo(hx - rx * 1.2, hy + ry * hl * 0.5, hx - rx * 0.95, hy + ry * hl); ctx.lineTo(hx - rx * 0.78, hy + ry * hl * 0.7); ctx.quadraticCurveTo(hx - rx * 0.85, hy, hx - rx * 0.6, hy - ry * 0.45); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(hx + rx * 1.1, hy - ry * 0.3); ctx.quadraticCurveTo(hx + rx * 1.2, hy + ry * hl * 0.5, hx + rx * 0.95, hy + ry * hl); ctx.lineTo(hx + rx * 0.78, hy + ry * hl * 0.7); ctx.quadraticCurveTo(hx + rx * 0.85, hy, hx + rx * 0.6, hy - ry * 0.45); ctx.fill();
+      break;
+    }
+    case 'pony': cap(); ctx.beginPath(); ctx.ellipse(hx + rx * 1.0, hy + ry * 0.1, rx * 0.25, ry * 0.65, -0.35, 0, TAU); ctx.fill(); break;
+    case 'bun': cap(); circle(hx, hy - ry * 1.02, rx * 0.42, hc); break;
   }
-  // 顔
-  if (u > 22) {
-    const ey = hy - ry * 0.05;
+  if (mid && p.hairStyle !== 'bald' && p.hairStyle !== 'buzz') {
+    ctx.strokeStyle = hcL; ctx.lineWidth = Math.max(0.6, 0.012 * u); ctx.globalAlpha = 0.5;
+    ctx.beginPath(); ctx.ellipse(hx - rx * 0.1, hy - ry * 0.55, rx * 0.6, ry * 0.3, -0.2, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // ---- 顔 ----
+  const ey = hy - ry * 0.02;
+  if (near) {
     if (!p.goggles) {
       for (const s of [-1, 1]) {
-        ellipse(hx + s * rx * 0.4, ey, rx * 0.19, ry * 0.09, c(hex('#f4f1ea')));
-        circle(hx + s * rx * 0.4 + rx * 0.03, ey, rx * 0.09, c(hex('#2b1d14')));
-        limb(hx + s * rx * 0.22, ey - ry * 0.2, hx + s * rx * 0.6, ey - ry * 0.22 - (cheer ? ry * 0.05 : 0), Math.max(0.6, ry * 0.07), hc);
+        const ex = hx + s * rx * 0.4;
+        ctx.fillStyle = c(hex('#f6f2ea'));
+        ctx.beginPath(); ctx.moveTo(ex - rx * 0.2, ey); ctx.quadraticCurveTo(ex, ey - ry * 0.11, ex + rx * 0.2, ey); ctx.quadraticCurveTo(ex, ey + ry * 0.08, ex - rx * 0.2, ey); ctx.fill();
+        circle(ex + rx * 0.02, ey, rx * 0.085, c(p.eye));
+        circle(ex + rx * 0.02, ey, rx * 0.042, c(hex('#111111')));
+        circle(ex - rx * 0.01, ey - ry * 0.025, rx * 0.025, 'rgba(255,255,255,.8)');
+        ctx.strokeStyle = c(skinA, 0.55); ctx.lineWidth = Math.max(0.6, 0.006 * u);
+        ctx.beginPath(); ctx.moveTo(ex - rx * 0.21, ey); ctx.quadraticCurveTo(ex, ey - ry * 0.12, ex + rx * 0.21, ey); ctx.stroke();
+        ctx.strokeStyle = c(p.hair, 0.9); ctx.lineWidth = Math.max(0.8, ry * 0.065);
+        ctx.beginPath(); ctx.moveTo(ex - s * rx * 0.2 - rx * 0.02 * s, ey - ry * 0.2); ctx.quadraticCurveTo(ex, ey - ry * (cheer ? 0.33 : 0.29), ex + s * rx * 0.24, ey - ry * 0.21); ctx.stroke();
       }
     }
-    limb(hx + rx * 0.02, ey + ry * 0.05, hx + rx * 0.1, hy + ry * 0.3, Math.max(0.6, rx * 0.07), skinD);
-    if (p.throwAnim > 0 || cheer || p.hitT > 0) ellipse(hx, hy + ry * 0.55, rx * 0.26, ry * 0.15, c(hex('#5a1e1a')));
-    else limb(hx - rx * 0.22, hy + ry * 0.55, hx + rx * 0.22, hy + ry * 0.53, Math.max(0.6, ry * 0.05), c(hex('#7a3a30')));
-  }
-  if (p.goggles) {
-    ctx.fillStyle = c(hex('#1d1d1d')); ctx.fillRect(hx - rx * 1.05, hy - ry * 0.16, rx * 2.1, ry * 0.14);
-    for (const s of [-1, 1]) {
-      ellipse(hx + s * rx * 0.4, hy - ry * 0.08, rx * 0.3, ry * 0.18, c(hex(p.gog)));
-      if (u > 18) ellipse(hx + s * rx * 0.4 - rx * 0.1, hy - ry * 0.13, rx * 0.08, ry * 0.05, 'rgba(255,255,255,0.7)');
+    // 鼻
+    ctx.fillStyle = c(skinA, 0.8);
+    ctx.beginPath(); ctx.moveTo(hx + rx * 0.02, ey + ry * 0.02); ctx.lineTo(hx + rx * 0.16, hy + ry * 0.34); ctx.lineTo(hx - rx * 0.02, hy + ry * 0.38); ctx.closePath(); ctx.fill();
+    circle(hx - rx * 0.09, hy + ry * 0.37, rx * 0.04, c(skinA, 0.6)); circle(hx + rx * 0.11, hy + ry * 0.37, rx * 0.04, c(skinA, 0.6));
+    // 頬
+    ellipse(hx - rx * 0.5, hy + ry * 0.25, rx * 0.2, ry * 0.1, `rgba(220,90,80,${0.15 * (1 - fog)})`);
+    ellipse(hx + rx * 0.5, hy + ry * 0.25, rx * 0.2, ry * 0.1, `rgba(220,90,80,${0.12 * (1 - fog)})`);
+    // 口
+    const shout = p.throwAnim > 0 || cheer || p.hitT > 0;
+    if (shout) {
+      ctx.fillStyle = c(hex('#4a1512')); ctx.beginPath(); ctx.ellipse(hx, hy + ry * 0.6, rx * 0.27, ry * 0.17, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = c(hex('#f4f0e6')); ctx.fillRect(hx - rx * 0.2, hy + ry * 0.46, rx * 0.4, ry * 0.06);
+      ellipse(hx, hy + ry * 0.7, rx * 0.15, ry * 0.05, c(hex('#c0504a')));
+    } else {
+      ctx.fillStyle = c(p.lip);
+      ctx.beginPath(); ctx.moveTo(hx - rx * 0.26, hy + ry * 0.58); ctx.quadraticCurveTo(hx - rx * 0.1, hy + ry * 0.5, hx, hy + ry * 0.55); ctx.quadraticCurveTo(hx + rx * 0.1, hy + ry * 0.5, hx + rx * 0.26, hy + ry * 0.58); ctx.quadraticCurveTo(hx, hy + ry * 0.7, hx - rx * 0.26, hy + ry * 0.58); ctx.fill();
+      limb(hx - rx * 0.24, hy + ry * 0.58, hx + rx * 0.24, hy + ry * 0.58, Math.max(0.6, 0.005 * u), c(p.lip, 0.6));
     }
+  } else if (mid) {
+    if (!p.goggles) for (const s of [-1, 1]) {
+      ellipse(hx + s * rx * 0.4, ey, rx * 0.18, ry * 0.08, c(hex('#f4f1ea')));
+      circle(hx + s * rx * 0.4 + rx * 0.02, ey, rx * 0.08, c(hex('#2b1d14')));
+      limb(hx + s * rx * 0.22, ey - ry * 0.2, hx + s * rx * 0.6, ey - ry * 0.22, Math.max(0.6, ry * 0.07), hc);
+    }
+    limb(hx + rx * 0.02, ey + ry * 0.05, hx + rx * 0.1, hy + ry * 0.32, Math.max(0.6, rx * 0.07), skinD);
+    if (p.throwAnim > 0 || cheer || p.hitT > 0) ellipse(hx, hy + ry * 0.6, rx * 0.26, ry * 0.15, c(hex('#5a1e1a')));
+    else limb(hx - rx * 0.22, hy + ry * 0.58, hx + rx * 0.22, hy + ry * 0.56, Math.max(0.6, ry * 0.05), c(p.lip, 0.8));
+  }
+  // 水泳ゴーグル
+  if (p.goggles) {
+    ctx.fillStyle = c(hex('#1d1d1d')); ctx.fillRect(hx - rx * 1.06, ey - ry * 0.12, rx * 2.12, ry * 0.11);
+    for (const s of [-1, 1]) {
+      ellipse(hx + s * rx * 0.4, ey - ry * 0.05, rx * 0.31, ry * 0.19, c(hex('#1d1d1d')));
+      ellipse(hx + s * rx * 0.4, ey - ry * 0.05, rx * 0.25, ry * 0.14, c(hex(p.gog)));
+      if (u > 18) ellipse(hx + s * rx * 0.4 - rx * 0.09, ey - ry * 0.1, rx * 0.08, ry * 0.04, 'rgba(255,255,255,0.75)');
+    }
+    limb(hx - rx * 0.12, ey - ry * 0.05, hx + rx * 0.12, ey - ry * 0.05, Math.max(0.6, ry * 0.04), c(hex('#1d1d1d')));
   }
   if (p.head) {
     const hcol = c(hex(p.headC));
-    if (p.head === 'cap') { ctx.fillStyle = hcol; ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.3, rx * 1.1, ry * 0.85, 0, Math.PI, TAU); ctx.fill(); ellipse(hx, hy - ry * 0.32, rx * 1.15, ry * 0.15, hcol); }
-    else if (p.head === 'bandana') { ctx.fillStyle = hcol; ctx.fillRect(hx - rx * 1.05, hy - ry * 0.55, rx * 2.1, ry * 0.22); ellipse(hx + rx * 1.1, hy - ry * 0.4, rx * 0.25, ry * 0.15, hcol); }
-    else { ctx.fillStyle = hcol; ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.12, rx * 1.1, ry * 0.95, 0, Math.PI, TAU); ctx.fill(); }
+    if (p.head === 'cap') {
+      ctx.fillStyle = hcol; ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.32, rx * 1.1, ry * 0.85, 0, Math.PI, TAU); ctx.fill();
+      ellipse(hx, hy - ry * 0.32, rx * 1.2, ry * 0.14, c(hex(p.headC), 0.8));
+      if (mid) circle(hx, hy - ry * 1.15, rx * 0.08, c(hex(p.headC), 0.7));
+    } else if (p.head === 'bandana') {
+      ctx.fillStyle = hcol; ctx.fillRect(hx - rx * 1.05, hy - ry * 0.55, rx * 2.1, ry * 0.2);
+      ellipse(hx + rx * 1.12, hy - ry * 0.42, rx * 0.22, ry * 0.12, hcol, 0.4); ellipse(hx + rx * 1.2, hy - ry * 0.3, rx * 0.12, ry * 0.2, hcol, 0.2);
+    } else { ctx.fillStyle = hcol; ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.14, rx * 1.1, ry * 0.95, 0, Math.PI, TAU); ctx.fill(); if (mid) ellipse(hx - rx * 0.3, hy - ry * 0.75, rx * 0.25, ry * 0.08, 'rgba(255,255,255,0.35)'); }
   }
-  if (p.stain > 0.45 && u > 12) {
-    circle(hx - rx * 0.4, hy - ry * 0.7, rx * 0.25, c(TOM));
-    circle(hx + rx * 0.5, hy + ry * 0.3, rx * 0.18, `rgba(200,30,18,${0.8 * (1 - fog)})`);
+  // トマトまみれ
+  if (p.stain > 0.4) {
+    circle(hx - rx * 0.4, hy - ry * 0.75, rx * 0.25, c(TOM));
+    circle(hx + rx * 0.55, hy + ry * 0.25, rx * 0.17, `rgba(200,30,18,${0.8 * (1 - fog)})`);
+    if (p.stain > 0.7) { circle(hx + rx * 0.2, hy - ry * 0.55, rx * 0.2, c(TOM)); ctx.fillStyle = `rgba(190,22,12,${0.7 * (1 - fog)})`; ctx.fillRect(hx + rx * 0.5, hy + ry * 0.25, rx * 0.08, ry * 0.5); }
   }
+}
+// プレイヤー（後ろ姿・三人称視点）
+function drawPlayer(p) {
+  const rel = p.z - cam.z;
+  if (rel < 0.5) return;
+  const P = proj(p.x, 0, p.z);
+  const u = P.s;
+  const run = Math.min(1, Math.hypot(G.vel.x, G.vel.z) / 4);
+  const ph = G.runPhase;
+  const k = p.x > STREET - 3.0 ? 0.82 : 1;
+  const c = (a, kk = 1) => col(a, 0, k * kk);
+  const bounce = Math.abs(Math.sin(ph)) * 0.05 * run * u + (G.stun > 0 ? Math.sin(G.t * 9) * 0.02 * u : 0);
+  const lean = G.vel.x * 0.012;
+  const X = P.x, Y = P.y - bounce;
+  const px = (dx, dy = 0) => X + (dx + lean * dy) * u, py = (dy) => Y - dy * u;
+  const skinA = p.skin, skin = c(skinA), skinD = c(skinA, 0.8);
+  const shirtC = mixArr(p.shirt, STAIN, Math.min(0.9, p.stain));
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ellipse(P.x, P.y, 0.32 * u, 0.08 * u, 'rgba(0,0,0,0.28)');
+  // 脚（走ると後ろ足の靴底が見える）
+  for (const s of [-1, 1]) {
+    const q = Math.sin(ph + (s > 0 ? 0 : Math.PI));
+    const fw = Math.max(0, q) * run, bk = Math.max(0, -q) * run;
+    const hx = px(s * 0.09, 0.9), hy = py(0.9);
+    const kx = px(s * 0.1, 0.5), ky = py(0.5 + fw * 0.16 + bk * 0.02);
+    const ax = px(s * 0.09, 0.1), ay = py(0.08 + fw * 0.06 + bk * 0.34);
+    const lc = s > 0 ? skinD : skin;
+    taper(hx, hy, kx, ky, 0.16 * u, 0.1 * u, lc);
+    taper(kx, ky, ax, ay, 0.115 * u, 0.06 * u, lc);
+    ellipse(lerp(kx, ax, 0.3), lerp(ky, ay, 0.3), 0.045 * u, 0.1 * u, c(skinA, s > 0 ? 0.76 : 0.92));
+    taper(ax, ay - 0.05 * u, ax, ay + 0.01 * u, 0.064 * u, 0.062 * u, c(hex('#f2f2ee')));
+    if (bk > 0.3) {
+      ellipse(ax, ay + 0.04 * u, 0.07 * u, 0.06 * u, c(p.shoes));
+      ellipse(ax, ay + 0.05 * u, 0.055 * u, 0.045 * u, c(hex('#e8e8e2')));
+    } else {
+      ellipse(ax, ay + 0.035 * u, 0.072 * u, 0.04 * u, c(p.shoes));
+      ellipse(ax, ay + 0.06 * u, 0.074 * u, 0.018 * u, c(hex('#eeeeea')));
+    }
+  }
+  // ショートパンツ（後ろ）
+  ctx.fillStyle = c(p.shorts); ctx.beginPath();
+  ctx.moveTo(px(-0.165, 1.05), py(1.05)); ctx.lineTo(px(0.165, 1.05), py(1.05)); ctx.lineTo(px(0.19, 0.6), py(0.6)); ctx.lineTo(px(0.015, 0.6), py(0.59));
+  ctx.lineTo(px(0, 0.82), py(0.82)); ctx.lineTo(px(-0.015, 0.6), py(0.59)); ctx.lineTo(px(-0.19, 0.6), py(0.6)); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.fillRect(px(0.03, 0.8), py(1.05), 0.16 * u, 0.45 * u);
+  ctx.fillStyle = c(p.shorts, 0.72); ctx.fillRect(px(-0.165, 1.05), py(1.05), 0.33 * u, 0.045 * u);
+  limb(px(0, 1.0), py(1.0), px(0, 0.83), py(0.83), 0.006 * u, c(p.shorts, 0.6));
+  for (const s of [-1, 1]) { ctx.strokeStyle = c(p.shorts, 0.65); ctx.lineWidth = 0.006 * u; ctx.strokeRect(px(s > 0 ? 0.04 : -0.14, 0.95), py(0.97), 0.1 * u, 0.1 * u); }
+  // 腕
+  const throwing = G.throwAnim > 0;
+  for (const s of [-1, 1]) {
+    let a1, a2;
+    if (s === 1 && throwing) { const q = G.throwAnim / 0.25; a1 = 2.9 - (1 - q) * 0.3; a2 = 3.05; }
+    else { const sw2 = Math.sin(ph + (s > 0 ? Math.PI : 0)) * (0.2 + run * 0.6); a1 = 0.18 + sw2 * 0.6; a2 = 0.6 + Math.max(0, sw2) * 1.2 + run * 0.6; }
+    const sx = px(s * 0.205, 1.42), sy = py(1.42);
+    const ex = sx + Math.sin(a1) * s * 0.29 * u, ey = sy + Math.cos(a1) * 0.29 * u;
+    const hx2 = ex + Math.sin(a2) * s * 0.26 * u, hy2 = ey + Math.cos(a2) * 0.26 * u;
+    const sk = s > 0 ? skinD : skin;
+    taper(sx, sy, ex, ey, 0.105 * u, 0.078 * u, sk);
+    taper(ex, ey, hx2, hy2, 0.078 * u, 0.055 * u, sk);
+    ellipse(hx2, hy2, 0.05 * u, 0.045 * u, sk);
+    if (s === 1 && throwing && G.throwAnim > 0.12) { circle(hx2, hy2 - 0.05 * u, 0.065 * u, c(TOM)); }
+    p[s > 0 ? 'rArm' : 'lArm'] = { sx, sy, ex, ey };
+  }
+  // 胴体（背中）
+  const torso = () => {
+    ctx.beginPath();
+    ctx.moveTo(px(-0.21, 1.44), py(1.44)); ctx.quadraticCurveTo(px(0, 1.5), py(1.5), px(0.21, 1.44), py(1.44));
+    ctx.lineTo(px(0.19, 1.28), py(1.28)); ctx.quadraticCurveTo(px(0.15, 1.12), py(1.12), px(0.165, 0.98), py(0.98));
+    ctx.lineTo(px(-0.165, 0.98), py(0.98)); ctx.quadraticCurveTo(px(-0.15, 1.12), py(1.12), px(-0.19, 1.28), py(1.28)); ctx.closePath();
+  };
+  const g = ctx.createLinearGradient(px(-0.21, 1.2), 0, px(0.21, 1.2), 0);
+  g.addColorStop(0, c(shirtC, 1.04)); g.addColorStop(0.5, c(shirtC)); g.addColorStop(1, c(shirtC, 0.78));
+  ctx.fillStyle = g; torso(); ctx.fill();
+  ctx.save(); torso(); ctx.clip();
+  ctx.strokeStyle = 'rgba(0,0,0,0.1)'; ctx.lineWidth = 0.008 * u;
+  ctx.beginPath();
+  ctx.moveTo(px(-0.13, 1.36), py(1.36)); ctx.quadraticCurveTo(px(-0.07, 1.27), py(1.27), px(-0.02, 1.3), py(1.3));
+  ctx.moveTo(px(0.13, 1.36), py(1.36)); ctx.quadraticCurveTo(px(0.07, 1.27), py(1.27), px(0.02, 1.3), py(1.3));
+  ctx.moveTo(px(0, 1.42), py(1.42)); ctx.lineTo(px(0, 1.05), py(1.05));
+  ctx.moveTo(px(-0.14, 1.1), py(1.1)); ctx.quadraticCurveTo(px(0, 1.05), py(1.05), px(0.14, 1.1), py(1.1));
+  ctx.stroke();
+  for (const bl of p.blots) {
+    circle(px(bl.dx, bl.dy), py(bl.dy), bl.r * u, 'rgba(190,22,12,0.85)');
+    circle(px(bl.dx + bl.r * 0.6, bl.dy), py(bl.dy - bl.r * 0.9), bl.r * u * 0.4, 'rgba(190,22,12,0.7)');
+    ctx.fillStyle = 'rgba(175,20,10,0.55)'; ctx.fillRect(px(bl.dx, bl.dy) - bl.r * u * 0.15, py(bl.dy), bl.r * u * 0.3, bl.r * u * 1.8);
+  }
+  ctx.restore();
+  // 袖
+  for (const s of [-1, 1]) {
+    const a = p[s > 0 ? 'rArm' : 'lArm'];
+    taper(a.sx, a.sy, lerp(a.sx, a.ex, 0.45), lerp(a.sy, a.ey, 0.45), 0.14 * u, 0.12 * u, c(shirtC, s > 0 ? 0.82 : 1));
+  }
+  // 首と頭（後頭部）
+  taper(px(0, 1.45), py(1.45), px(0, 1.58), py(1.58), 0.095 * u, 0.085 * u, skinD);
+  const hx = px(0, 1.62), hy = py(1.62), rx = 0.09 * u, ry = 0.115 * u;
+  for (const s of [-1, 1]) ellipse(hx + s * rx * 0.97, hy + ry * 0.05, rx * 0.17, ry * 0.26, s > 0 ? skinD : skin);
+  ellipse(hx, hy, rx, ry, skin);
+  // 髪（後頭部全体）
+  ctx.fillStyle = c(p.hair);
+  ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.08, rx * 1.04, ry * 0.98, 0, Math.PI * 0.92, Math.PI * 2.08); ctx.quadraticCurveTo(hx, hy + ry * 0.95, hx - rx * 1.0, hy + ry * 0.3); ctx.fill();
+  ctx.strokeStyle = c(p.hair, 1.4); ctx.lineWidth = 0.008 * u; ctx.globalAlpha = 0.5;
+  ctx.beginPath(); ctx.ellipse(hx - rx * 0.2, hy - ry * 0.4, rx * 0.6, ry * 0.4, -0.3, Math.PI * 1.05, Math.PI * 1.7); ctx.stroke();
+  ctx.globalAlpha = 1;
+  // ゴーグルのストラップ
+  ctx.fillStyle = c(hex('#1d1d1d')); ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.02, rx * 1.05, ry * 0.07, 0, 0, Math.PI); ctx.fill();
+  ctx.fillRect(hx - rx * 1.05, hy - ry * 0.06, rx * 2.1, ry * 0.08);
+  // 赤いバンダナ（祭りのパニュエロ）
+  ctx.fillStyle = c(hex('#d42a1c'));
+  ctx.beginPath(); ctx.ellipse(hx, hy - ry * 0.42, rx * 1.06, ry * 0.14, 0, 0, TAU); ctx.fill();
+  const fl = Math.sin(G.t * 12) * 0.03 * u * (0.4 + run);
+  ctx.beginPath(); ctx.moveTo(hx + rx * 0.1, hy - ry * 0.4); ctx.lineTo(hx + rx * 0.55 + fl, hy + ry * 0.35); ctx.lineTo(hx + rx * 0.3 + fl, hy + ry * 0.4); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx - rx * 0.05, hy - ry * 0.4); ctx.lineTo(hx - rx * 0.4 - fl, hy + ry * 0.3); ctx.lineTo(hx - rx * 0.15 - fl, hy + ry * 0.38); ctx.closePath(); ctx.fill();
+  circle(hx, hy - ry * 0.38, rx * 0.14, c(hex('#b01e12')));
+  if (p.stain > 0.3) { circle(hx - rx * 0.3, hy - ry * 0.6, rx * 0.22, c(TOM)); }
+  if (p.stain > 0.6) { circle(hx + rx * 0.4, hy - ry * 0.1, rx * 0.18, c(TOM)); }
 }
 
 // ================= 描画：トラック・トマト =================
 function drawTruck(t) {
   const x = t.x, rel = t.z - cam.z;
   const fog = fogAt(Math.max(0, rel));
-  box3(x - 1.3, x + 1.3, 0.75, 2.35, t.z + 2.3, t.z + 9.2, col(hex('#6b4a2e'), fog), col(hex('#7d5836'), fog), col(hex('#c3271a'), fog), col(hex('#3a2a1c'), fog));
-  if (t.z + 2.3 > cam.z + NEAR) {
-    const M = proj(x, 2.35, t.z + 2.5);
-    ctx.beginPath(); ctx.ellipse(M.x, M.y, 1.35 * M.s, 0.5 * M.s, 0, Math.PI, TAU); ctx.fillStyle = col(TOM, fog); ctx.fill();
-    for (let i = 0; i < 11; i++) circle(M.x + (i - 5) * 0.24 * M.s, M.y - Math.abs(Math.sin(i * 2.1)) * 0.32 * M.s, 0.11 * M.s, col(hex(i % 2 ? '#e8371f' : '#c81e12'), fog));
-  }
-  for (const r of t.riders) if (r.z - cam.z > 0.8) drawPerson(r, 2.35);
-  // 運転席
-  box3(x - 1.25, x + 1.25, 0.45, 2.85, t.z, t.z + 2.3, col(hex('#e9e9e6'), fog), col(hex('#c9c9c5'), fog), col(hex('#dcdcd8'), fog), col(hex('#333333'), fog));
-  if (t.z > cam.z + NEAR) {
-    const a = proj(x - 1.05, 2.65, t.z), b = proj(x + 1.05, 1.65, t.z);
-    ctx.fillStyle = col(hex('#2d4a63'), fog); ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
-    ctx.fillStyle = `rgba(255,255,255,${0.2 * (1 - fog)})`; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + (b.x - a.x) * 0.3, a.y); ctx.lineTo(a.x, b.y); ctx.fill();
-    const g1 = proj(x - 0.7, 1.25, t.z), g2 = proj(x + 0.7, 0.65, t.z);
-    ctx.fillStyle = col(hex('#4a4a4a'), fog); ctx.fillRect(g1.x, g1.y, g2.x - g1.x, g2.y - g1.y);
-    const bp1 = proj(x - 1.3, 0.6, t.z - 0.05), bp2 = proj(x + 1.3, 0.35, t.z - 0.05);
-    ctx.fillStyle = col(hex('#222222'), fog); ctx.fillRect(bp1.x, bp1.y, bp2.x - bp1.x, bp2.y - bp1.y);
-    for (const s of [-1, 1]) {
-      const l = proj(x + s * 0.95, 1.0, t.z); circle(l.x, l.y, 0.16 * l.s, col(hex('#fff6b0'), fog));
+  const bc = hex(t.box), cc = hex(t.cab);
+  // ダンプの荷台（金属製）
+  box3(x - 1.3, x + 1.3, 0.85, 2.7, t.z + 2.3, t.z + 9.2, col(bc, fog), col(bc, fog, 0.82), col(hex('#c3271a'), fog), col(hex('#2a2a2a'), fog));
+  if (rel < 40) {
+    const side = cam.x > x + 1.3 ? 1 : cam.x < x - 1.3 ? -1 : 0;
+    if (side) {
+      ctx.strokeStyle = col(bc, fog, 0.62); ctx.lineWidth = 1.5; ctx.beginPath();
+      for (let zz = t.z + 3; zz < t.z + 9.2; zz += 1.1) { if (zz < cam.z + NEAR) continue; const a = proj(x + side * 1.3, 0.85, zz), c2 = proj(x + side * 1.3, 2.7, zz); ctx.moveTo(a.x, a.y); ctx.lineTo(c2.x, c2.y); }
+      ctx.stroke();
     }
   }
-  for (const s of [-1, 1]) for (const dz of [0.5, 6.5]) {
+  if (t.z + 2.3 > cam.z + NEAR) {
+    const M = proj(x, 2.7, t.z + 2.5);
+    ctx.beginPath(); ctx.ellipse(M.x, M.y, 1.35 * M.s, 0.55 * M.s, 0, Math.PI, TAU); ctx.fillStyle = col(TOM, fog); ctx.fill();
+    for (let i = 0; i < 11; i++) circle(M.x + (i - 5) * 0.24 * M.s, M.y - Math.abs(Math.sin(i * 2.1)) * 0.36 * M.s, 0.11 * M.s, col(hex(i % 2 ? '#e8371f' : '#c81e12'), fog));
+  }
+  for (const r of t.riders) if (r.z - cam.z > 0.8) drawPerson(r, 2.7);
+  // 運転席
+  box3(x - 1.25, x + 1.25, 0.5, 3.0, t.z, t.z + 2.3, col(cc, fog), col(cc, fog, 0.82), col(cc, fog, 1.05), col(hex('#333333'), fog));
+  if (t.z > cam.z + NEAR) {
+    const a = proj(x - 1.05, 2.8, t.z), b = proj(x + 1.05, 1.75, t.z);
+    ctx.fillStyle = col(hex('#2d4a63'), fog); ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    ctx.fillStyle = `rgba(255,255,255,${0.2 * (1 - fog)})`; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x + (b.x - a.x) * 0.3, a.y); ctx.lineTo(a.x, b.y); ctx.fill();
+    const g1 = proj(x - 0.75, 1.4, t.z), g2 = proj(x + 0.75, 0.7, t.z);
+    ctx.fillStyle = col(hex('#3a3a3a'), fog); ctx.fillRect(g1.x, g1.y, g2.x - g1.x, g2.y - g1.y);
+    ctx.strokeStyle = col(hex('#777777'), fog); ctx.lineWidth = 1; ctx.beginPath();
+    for (let i = 1; i < 5; i++) { const yy = g1.y + (g2.y - g1.y) * i / 5; ctx.moveTo(g1.x, yy); ctx.lineTo(g2.x, yy); }
+    ctx.stroke();
+    const bp1 = proj(x - 1.3, 0.62, t.z - 0.05), bp2 = proj(x + 1.3, 0.35, t.z - 0.05);
+    ctx.fillStyle = col(hex('#222222'), fog); ctx.fillRect(bp1.x, bp1.y, bp2.x - bp1.x, bp2.y - bp1.y);
+    // スペインのナンバープレート
+    const p1 = proj(x - 0.26, 0.6, t.z - 0.06), p2 = proj(x + 0.26, 0.48, t.z - 0.06);
+    ctx.fillStyle = col(hex('#f4f4f4'), fog); ctx.fillRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+    ctx.fillStyle = col(hex('#1f3f9f'), fog); ctx.fillRect(p1.x, p1.y, (p2.x - p1.x) * 0.12, p2.y - p1.y);
+    if (p2.x - p1.x > 30) { ctx.font = `800 ${(p2.y - p1.y) * 0.8}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#111'; ctx.fillText(t.plate, (p1.x + p2.x) / 2 + (p2.x - p1.x) * 0.06, (p1.y + p2.y) / 2); }
+    for (const s of [-1, 1]) {
+      const l = proj(x + s * 0.95, 1.05, t.z); circle(l.x, l.y, 0.16 * l.s, col(hex('#fff6b0'), fog));
+      const m = proj(x + s * 1.45, 2.3, t.z + 0.3); ctx.fillStyle = col(hex('#222222'), fog); ctx.fillRect(m.x - 0.08 * m.s, m.y - 0.25 * m.s, 0.16 * m.s, 0.5 * m.s);
+    }
+    // 回転灯
+    const on = Math.floor(G.t * 5) % 2 === 0;
+    const bcn = proj(x, 3.15, t.z + 0.8);
+    ellipse(bcn.x, bcn.y, 0.2 * bcn.s, 0.14 * bcn.s, on ? '#ffb020' : col(hex('#a86a10'), fog));
+    if (on) ellipse(bcn.x, bcn.y, 0.5 * bcn.s, 0.3 * bcn.s, `rgba(255,190,40,${0.3 * (1 - fog)})`);
+  }
+  for (const s of [-1, 1]) for (const dz of [0.6, 6.0, 7.4]) {
     const wz = t.z + dz;
     if (wz < cam.z + 2.5) continue;
-    const w = proj(x + s * 1.15, 0.45, wz); ellipse(w.x, w.y, 0.18 * w.s, 0.45 * w.s, col(hex('#1d1d1d'), fog));
+    const w = proj(x + s * 1.15, 0.5, wz); ellipse(w.x, w.y, 0.2 * w.s, 0.5 * w.s, col(hex('#1d1d1d'), fog));
   }
+}
+function drawFiller(f) {
+  const rel = f.z - cam.z;
+  if (rel < 28 || rel > VIEW) return;
+  let fx = f.x;
+  for (const t of G.trucks) if (f.z > t.z - 3 && f.z < t.z + 12 && Math.abs(fx - t.x) < 2.2) fx = t.x + (fx >= t.x ? 1 : -1) * 2.4;
+  const P = proj(fx, 0, f.z), u = P.s * f.h, fog = fogAt(rel);
+  const y = P.y - Math.abs(Math.sin(G.t * f.sp + f.ph)) * 0.06 * u;
+  ctx.fillStyle = col(f.skin, fog); ctx.fillRect(P.x - 0.15 * u, y - 0.9 * u, 0.3 * u, 0.9 * u);
+  ctx.fillStyle = col(f.shorts, fog); ctx.fillRect(P.x - 0.19 * u, y - 1.05 * u, 0.38 * u, 0.35 * u);
+  ctx.fillStyle = col(f.shirt, fog); ctx.fillRect(P.x - 0.22 * u, y - 1.52 * u, 0.44 * u, 0.5 * u);
+  if (f.arm) { ctx.fillStyle = col(f.skin, fog); ctx.fillRect(P.x + 0.16 * u, y - 2.0 * u + Math.sin(G.t * 4 + f.ph) * 0.1 * u, 0.08 * u, 0.55 * u); }
+  circle(P.x, y - 1.66 * u, 0.12 * u, col(f.skin, fog));
+  ctx.fillStyle = col(f.hair, fog); ctx.fillRect(P.x - 0.12 * u, y - 1.8 * u, 0.24 * u, 0.08 * u);
 }
 function drawHeap(h) {
   const rel = h.z - cam.z;
@@ -1462,7 +2049,7 @@ function drawHUD() {
   text('Calle del Cid', 262, 30, 12, '#fff', 'left', null);
   text('Plaza ⛪', 578, 30, 12, '#fff', 'right', null);
   ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(264, 44, 312, 5);
-  const mk = 264 + 312 * clamp(cam.z / (LEN - 14), 0, 1);
+  const mk = 264 + 312 * clamp(pl.z / (LEN - 10), 0, 1);
   ctx.fillStyle = '#e8291c'; ctx.fillRect(264, 44, mk - 264, 5);
   circle(mk, 46.5, 7, '#ffe14d');
   // スコア
@@ -1485,22 +2072,23 @@ function drawHUD() {
   // 照準
   if (inPlay()) {
     const tgt = pickTarget(G.aim.x, G.aim.y);
+    const ax = G.aim.x - SAFE_L, ay = G.aim.y;
     const c = tgt ? '#7dff6a' : 'rgba(255,255,255,.85)';
     ctx.strokeStyle = c; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(G.aim.x, G.aim.y, 16, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(ax, ay, 16, 0, TAU); ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(G.aim.x - 24, G.aim.y); ctx.lineTo(G.aim.x - 8, G.aim.y);
-    ctx.moveTo(G.aim.x + 8, G.aim.y); ctx.lineTo(G.aim.x + 24, G.aim.y);
-    ctx.moveTo(G.aim.x, G.aim.y - 24); ctx.lineTo(G.aim.x, G.aim.y - 8);
-    ctx.moveTo(G.aim.x, G.aim.y + 8); ctx.lineTo(G.aim.x, G.aim.y + 24);
+    ctx.moveTo(ax - 24, ay); ctx.lineTo(ax - 8, ay);
+    ctx.moveTo(ax + 8, ay); ctx.lineTo(ax + 24, ay);
+    ctx.moveTo(ax, ay - 24); ctx.lineTo(ax, ay - 8);
+    ctx.moveTo(ax, ay + 8); ctx.lineTo(ax, ay + 24);
     ctx.stroke();
   }
   // トラック警告
   for (const t of G.trucks) {
-    const rel = t.z - cam.z;
-    if (rel < 35 && rel > -9 && inPlay() && Math.abs(cam.x - t.x) < 1.9) {
+    const rel = t.z - pl.z;
+    if (rel < 35 && rel > -9 && inPlay() && Math.abs(pl.x - t.x) < 1.9) {
       if (Math.floor(G.t * 6) % 2 === 0) { ctx.fillStyle = 'rgba(255,40,20,.18)'; ctx.fillRect(0, 0, W, H); }
-      text(`⚠ トラック！ ${t.x > cam.x ? '← 左' : '右 →'}へよけろ！`, W / 2, 140, 22, '#ffd54a');
+      text(`⚠ トラック！ ${t.x > pl.x ? '← 左' : '右 →'}へよけろ！`, W / 2, 140, 22, '#ffd54a');
     }
   }
   if (G.stun > 0) text('ふらふら…', W / 2, H / 2, 36, '#ffb3a8');
@@ -1515,7 +2103,7 @@ function drawHUD() {
     const c = Math.ceil(COUNTDOWN - G.timer);
     text('10:59 — 号砲を待て…', W / 2, H / 2 - 90, 28, '#fff');
     text(String(c), W / 2, H / 2, 110, '#ffe14d');
-    text(isTouch ? '左スティックで走る ・ 右側スワイプでねらう ・ 右下ボタンで投げる' : 'WASD / 矢印で走る ・ クリックで投げる（押しっぱなしで連投）', W / 2, H / 2 + 90, 18, '#fff');
+    text(isTouch ? '左側をスワイプで走る ・ 右側スワイプでねらう ・ 右下ボタンで投げる' : 'WASD / 矢印で走る ・ クリックで投げる（押しっぱなしで連投）', W / 2, H / 2 + 90, 18, '#fff');
     text('トマトは道路に落ちた山の近くを通ると自動で拾える！', W / 2, H / 2 + 120, 18, '#ffe14d');
   }
   if (phase === 'battle' && G.elapsed < 5) text('走ってトマトの山を拾い、投げまくれ！ 受けた数も得点！', W / 2, H - 110, 20, '#fff');

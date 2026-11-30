@@ -7,7 +7,7 @@
 }
 * { box-sizing: border-box; }
 html, body {
-  margin: 0; height: 100%; background: #1a0705; color: var(--cream);
+  margin: 0; height: 100%; height: 100dvh; overscroll-behavior: none; background: #1a0705; color: var(--cream);
   font-family: var(--font); overflow: hidden;
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
 }
@@ -66,43 +66,38 @@ kbd {
 .trivia { text-align: left; background: #fff; border-radius: 12px; padding: 12px 14px; }
 .trivia ul { margin: 0; padding-left: 1.2em; font-size: 13.5px; line-height: 1.6; }
 
+/* スマホ操作（nazka と同じ配置）：左＝移動スティック、右＝スワイプで照準、右下＝投げる */
 #touch { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
-#stickZone {
-  position: absolute; left: 0; bottom: 0; width: 42%; height: 70%;
-  pointer-events: auto; touch-action: none;
+#joy {
+  position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%;
+  border: 2px solid rgba(255,240,220,.45); background: rgba(0,0,0,.18); opacity: 0; pointer-events: none;
 }
-#stickHint {
-  position: absolute; left: max(24px, env(safe-area-inset-left)); bottom: max(24px, env(safe-area-inset-bottom));
-  width: 110px; height: 110px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center; text-align: center;
-  font-size: 12px; font-weight: 800; color: rgba(255,255,255,.75); line-height: 1.3;
-  border: 2px dashed rgba(255,255,255,.45); background: rgba(0,0,0,.18);
+#joy.on { opacity: 1; }
+#knob { position: absolute; left: 30px; top: 30px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,230,190,.6); }
+#moveHint, #aimHint {
+  position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); font-size: 12px; font-weight: 800;
+  color: rgba(255,255,255,.7); text-shadow: 0 1px 3px rgba(0,0,0,.8);
 }
-#stickBase {
-  position: fixed; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
-  background: rgba(0,0,0,.25); border: 3px solid rgba(255,255,255,.7);
-  display: none; pointer-events: none;
-}
-#stickBase.active { display: block; }
-#stickZone:has(#stickBase.active) #stickHint { opacity: 0; }
-#stickKnob {
-  position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border-radius: 50%;
-  background: rgba(255,255,255,.85); box-shadow: 0 2px 8px rgba(0,0,0,.4);
-  transform: translate(-50%,-50%);
-}
-#aimHint {
-  position: absolute; right: 18%; bottom: 16px; font-size: 12px; font-weight: 800;
-  color: rgba(255,255,255,.75); text-shadow: 0 1px 3px rgba(0,0,0,.8);
-}
+#moveHint { left: calc(max(14px, env(safe-area-inset-left)) + 10px); }
+#aimHint { left: 50%; transform: translateX(-50%); }
 #fireBtn {
-  position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
-  width: 96px; height: 96px; border-radius: 50%; pointer-events: auto; touch-action: none;
-  border: 4px solid #fff; background: rgba(232,41,28,.85); color: #fff;
-  font-family: var(--font); font-size: 34px; line-height: 1; box-shadow: 0 4px 0 var(--red-dark);
+  position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+  width: 86px; height: 86px; border-radius: 50%; padding: 0; pointer-events: auto; touch-action: none;
+  border: none; background: radial-gradient(#ff7a5a, #c8321e); color: #fff; box-shadow: 0 4px 0 #6d1a0d;
+  font-family: var(--font); font-size: 30px; line-height: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
 #fireBtn span { font-size: 13px; font-weight: 800; margin-top: 2px; }
-#fireBtn.on { transform: scale(.93); background: rgba(180,20,10,.95); }
+#fireBtn.on { transform: translateY(3px); box-shadow: 0 1px 0 #6d1a0d; }
+@media (max-height: 420px) { #fireBtn { width: 74px; height: 74px; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); font-size: 26px; } }
+#safe { position: fixed; visibility: hidden; pointer-events: none; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+#rotate {
+  display: none; position: fixed; inset: 0; z-index: 50; background: #1a0705; color: #fff;
+  align-items: center; justify-content: center; text-align: center; font-weight: 800; font-size: 18px;
+}
+#rotate .phone { font-size: 56px; animation: rot 1.6s ease-in-out infinite; margin-bottom: 12px; }
+@keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
 
 #mute {
   position: fixed; top: 10px; right: 10px; z-index: 20;

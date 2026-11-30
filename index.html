@@ -30,7 +30,7 @@
   <div class="card">
     <h2>遊び方</h2>
     <ol class="rules">
-      <li><b>走って逃げる</b> — 群衆があなたを狙ってトマトを投げてくる。止まっていると当たる！ 走り回ってよけよう。</li>
+      <li><b>走る</b> — 群衆があなたを狙ってトマトを投げてくる。<b>受けた数も得点</b>なので、あえて当たりに行くのもアリ！</li>
       <li><b>トマトを拾う</b> — トラックが道路にトマトをばらまいていく。<b>▼のついた山の近くを通るだけで自動で拾える</b>。拾わないと投げられない！</li>
       <li><b>投げる</b> — ねらってクリック／タップ。トマトは<b>自動で潰して</b>投げる（祭りのルール）。押しっぱなしで連投。</li>
       <li><b>トラックに注意</b> — ぶつかると2秒動けない。<b>2発目の号砲</b>のあとに投げると反則。</li>
@@ -39,7 +39,7 @@
       <tr><th>走る</th><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー（スマホは十字ボタン）</td></tr>
       <tr><th>ねらって投げる</th><td>クリック / タップ（押しっぱなしで連投）</td></tr>
     </table>
-    <p class="tip">🏆 スコア ＝ 当てた数 − 受けた数。60秒でたくさん当てて、なるべく当たらないように！</p>
+    <p class="tip">🏆 合計 ＝ 当てた数 ＋ 受けた数。受けた数も得点！ 群衆の中に飛び込むか、走り回って当てまくるか？</p>
     <div class="buttons">
       <button id="btnGo" class="btn primary">号砲を待つ！</button>
     </div>
@@ -52,7 +52,7 @@
     <div class="scores">
       <div class="score-box"><span class="label">当てた数</span><span id="rHits" class="num">0</span></div>
       <div class="score-box"><span class="label">受けた数</span><span id="rRecv" class="num">0</span></div>
-      <div class="score-box total"><span class="label">スコア</span><span id="rTotal" class="num">0</span></div>
+      <div class="score-box total"><span class="label">合計</span><span id="rTotal" class="num">0</span></div>
     </div>
     <p id="rRank" class="rank"></p>
     <p id="rDetail" class="detail"></p>

@@ -342,7 +342,7 @@ const $ = (id) => document.getElementById(id);
 const screens = ['title', 'rules', 'result'];
 function showScreen(id) { screens.forEach((s) => $(s).classList.toggle('hidden', s !== id)); }
 const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-const score = () => G.hits - G.received;
+const score = () => G.hits + G.received;
 
 function startRules() { initAudio(); phase = 'rules'; showScreen('rules'); musicOn(false); }
 function startCountdown() {
@@ -380,10 +380,10 @@ function showResult() {
   const acc = G.thrown ? Math.round((G.hits / G.thrown) * 100) : 0;
   $('rDetail').textContent = `投げた数 ${G.thrown}／命中率 ${acc}%／拾ったトマト ${G.picked}／走った距離 ${Math.round(G.dist)}m／最大コンボ ${G.maxCombo}／反則 ${G.fouls}／トラック衝突 ${G.truckHits}`;
   let best = null;
-  try { best = JSON.parse(localStorage.getItem('tomatina-best2') || 'null'); } catch (e) { /* noop */ }
+  try { best = JSON.parse(localStorage.getItem('tomatina-best3') || 'null'); } catch (e) { /* noop */ }
   if (!best || sc > best.score) {
     best = { score: sc, hits: G.hits, received: G.received };
-    try { localStorage.setItem('tomatina-best2', JSON.stringify(best)); } catch (e) { /* noop */ }
+    try { localStorage.setItem('tomatina-best3', JSON.stringify(best)); } catch (e) { /* noop */ }
     $('rRank').textContent += '　🎉自己ベスト！';
   }
   updateBest(best);
@@ -392,17 +392,17 @@ function showResult() {
   showScreen('result');
 }
 function rankOf(h, r) {
-  const s = h - r;
-  if (h + r < 8) return '見物の観光客 👀';
-  if (r >= 25 && s < 0) return 'トマトの受け皿 🥫';
-  if (s < 0) return '赤シャツ見習い 👕';
-  if (s < 10) return 'トマト戦士 ⚔️';
-  if (s < 20) return '逃げ足の狙撃手 🎯';
-  if (s < 32) return 'ブニョールの英雄 🏅';
+  const s = h + r;
+  if (s < 10) return '見物の観光客 👀';
+  if (s >= 25 && h >= r * 2) return '赤い狙撃手 🎯';
+  if (s >= 25 && r >= h * 2) return 'トマトの受け皿 🥫';
+  if (s < 25) return '赤シャツ見習い 👕';
+  if (s < 40) return 'トマト戦士 ⚔️';
+  if (s < 60) return 'ブニョールの英雄 🏅';
   return 'トマティーナの伝説 👑';
 }
 function updateBest(best) {
-  if (best) $('best').textContent = `自己ベスト：スコア ${best.score}（当てた ${best.hits}／受けた ${best.received}）`;
+  if (best) $('best').textContent = `自己ベスト：合計 ${best.score}（当てた ${best.hits}／受けた ${best.received}）`;
 }
 const TRIVIA = [
   'ラ・トマティーナはスペイン・バレンシア州の町ブニョールで、毎年8月の最終水曜日に開かれます。',
@@ -473,7 +473,7 @@ $('btnStart').addEventListener('click', startRules);
 $('btnGo').addEventListener('click', startCountdown);
 $('btnRetry').addEventListener('click', startCountdown);
 $('btnShare').addEventListener('click', () => {
-  const s = `🍅ラ・トマティーナ🍅 60秒で 当てた${G.hits}／受けた${G.received}（スコア${score()}）！ ${location.href}`;
+  const s = `🍅ラ・トマティーナ🍅 60秒で 当てた${G.hits}／受けた${G.received}（合計${score()}）！ ${location.href}`;
   const done = () => { $('btnShare').textContent = 'コピーしました！'; setTimeout(() => { $('btnShare').textContent = '結果をコピー'; }, 1500); };
   if (navigator.clipboard) navigator.clipboard.writeText(s).then(done, () => {});
 });
@@ -579,7 +579,7 @@ function getHit(pr) {
   sfx.hitme();
   G.floats = G.floats.filter((f) => !f.recv);
   G.floats.push({ x: W / 2, y: H / 2 + 70, t: `被弾！ ${G.received}`, color: '#ffb3a8', life: 1, recv: true });
-  if (G.received % 10 === 0) addMsg(`${G.received}発 くらった！ 走って逃げろ！`, '#ffb3a8', 1.4);
+  if (G.received % 10 === 0) addMsg(`${G.received}発 受けた！ 真っ赤だ！`, '#ffb3a8', 1.4);
 }
 
 // ================= 更新 =================
@@ -1418,7 +1418,7 @@ function drawHUD() {
   text(String(G.hits), W - 300, 56, 30, '#ffe14d', 'center', null);
   text('受けた', W - 210, 30, 14, '#fff', 'center', null);
   text(String(G.received), W - 210, 56, 30, '#ffb3a8', 'center', null);
-  text('スコア', W - 115, 30, 14, '#fff', 'center', null);
+  text('合計', W - 115, 30, 14, '#fff', 'center', null);
   text(String(score()), W - 115, 56, 30, '#fff', 'center', null);
   if (G.combo > 1) text(`コンボ ×${G.combo}`, W - 195, 96, 20, '#ffe14d');
   // 弾数
@@ -1464,7 +1464,7 @@ function drawHUD() {
     text('WASD / 矢印で走る ・ クリック / タップで投げる（押しっぱなしで連投）', W / 2, H / 2 + 90, 18, '#fff');
     text('トマトは道路に落ちた山の近くを通ると自動で拾える！', W / 2, H / 2 + 120, 18, '#ffe14d');
   }
-  if (phase === 'battle' && G.elapsed < 5) text('走って逃げろ！ トマトの山を拾って投げ返せ！', W / 2, H - 110, 20, '#fff');
+  if (phase === 'battle' && G.elapsed < 5) text('走ってトマトの山を拾い、投げまくれ！ 受けた数も得点！', W / 2, H - 110, 20, '#fff');
   if (phase === 'battle' && remain <= 5 && remain > 0) text(String(Math.ceil(remain)), W / 2, H / 2 - 40, 90, 'rgba(255,225,77,.85)');
   if (phase === 'cease') text('¡Se acabó!', W / 2, H / 2 - 40, 72, '#ffe14d');
 }
@@ -1481,7 +1481,7 @@ function loop(now) {
 }
 newWorld();
 cam.z = 2;
-try { updateBest(JSON.parse(localStorage.getItem('tomatina-best2') || 'null')); } catch (e) { /* noop */ }
+try { updateBest(JSON.parse(localStorage.getItem('tomatina-best3') || 'null')); } catch (e) { /* noop */ }
 requestAnimationFrame(loop);
 // テスト用フック
 window.__tomatina = { get G() { return G; }, get phase() { return phase; }, cam, startCountdown };

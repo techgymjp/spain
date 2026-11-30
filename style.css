@@ -67,16 +67,18 @@ kbd {
 .trivia ul { margin: 0; padding-left: 1.2em; font-size: 13.5px; line-height: 1.6; }
 
 #touch {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: flex; justify-content: space-between; padding: 10px max(12px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-bottom));
-  pointer-events: none;
+  position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 5;
 }
-#touch .tgroup { display: flex; gap: 10px; pointer-events: auto; }
+#touch .dpad { position: relative; width: 168px; height: 168px; }
 #touch button {
-  font-family: var(--font); font-weight: 800; font-size: 16px; color: #fff;
-  min-width: 64px; height: 56px; padding: 0 12px; border-radius: 16px;
+  position: absolute; width: 56px; height: 56px; border-radius: 14px;
+  font-family: var(--font); font-weight: 800; font-size: 20px; color: #fff;
   background: rgba(0,0,0,.35); border: 2px solid rgba(255,255,255,.6); touch-action: none;
 }
+#touch .up { left: 56px; top: 0; }
+#touch .down { left: 56px; bottom: 0; }
+#touch .left { left: 0; top: 56px; }
+#touch .right { right: 0; top: 56px; }
 #touch button.on { background: rgba(232,41,28,.7); }
 
 #mute {

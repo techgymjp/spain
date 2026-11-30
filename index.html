@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ラ・トマティーナ</title>
-<meta name="description" content="スペイン・ブニョールのトマト祭り「ラ・トマティーナ」を追体験するWEBゲーム。60秒間で当てた数と受けた数を競おう！">
+<meta name="description" content="スペイン・ブニョールのトマト祭り「ラ・トマティーナ」を追体験するWEBゲーム。街を走って逃げて投げる60秒間のトマト合戦！">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍅</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,7 +18,7 @@
   <div class="card">
     <p class="kicker">Buñol, España — 8月最終水曜日</p>
     <h1>🍅 ラ・トマティーナ 🍅</h1>
-    <p class="lead">世界一トマトが飛び交う祭りへようこそ！<br><strong>60秒間</strong>で、トマトを<strong>当てた数</strong>と<strong>受けた数</strong>を競おう。</p>
+    <p class="lead">世界一トマトが飛び交う祭りへようこそ！<br>ブニョールの通りを<strong>走って逃げて</strong>、道に落ちたトマトを拾って<strong>投げ返せ</strong>。<br><strong>60秒間</strong>で当てた数と受けた数を競おう。</p>
     <div class="buttons">
       <button id="btnStart" class="btn primary">祭りに参加する</button>
     </div>
@@ -28,20 +28,18 @@
 
 <section id="rules" class="screen hidden">
   <div class="card">
-    <h2>祭りのルール</h2>
+    <h2>遊び方</h2>
     <ol class="rules">
-      <li><b>トマトは潰してから投げる</b> — 長押しで潰して、離して投げる。潰さずに投げると<span class="red">反則</span>で、当ててもノーカウント！</li>
-      <li><b>トラックには道をあける</b> — トマトを積んだトラックが来たら道の端へ。ぶつかると数秒動けない。</li>
-      <li><b>2発目の号砲で投げるのをやめる</b> — 終了後に投げると反則。</li>
+      <li><b>走って逃げる</b> — 群衆があなたを狙ってトマトを投げてくる。止まっていると当たる！ 走り回ってよけよう。</li>
+      <li><b>トマトを拾う</b> — トラックが道路にトマトをばらまいていく。<b>▼のついた山の近くを通るだけで自動で拾える</b>。拾わないと投げられない！</li>
+      <li><b>投げる</b> — ねらってクリック／タップ。トマトは<b>自動で潰して</b>投げる（祭りのルール）。押しっぱなしで連投。</li>
+      <li><b>トラックに注意</b> — ぶつかると2秒動けない。<b>2発目の号砲</b>のあとに投げると反則。</li>
     </ol>
-    <h2>操作</h2>
     <table class="keys">
-      <tr><th>ねらう・投げる</th><td>マウス / タップ を <b>長押し → 離す</b></td></tr>
-      <tr><th>移動</th><td><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></td></tr>
-      <tr><th>しゃがむ（トマトを拾う）</th><td><kbd>S</kbd> / <kbd>↓</kbd>（しゃがむとトマトに当たらない）</td></tr>
-      <tr><th>ゴーグルを拭く</th><td><kbd>W</kbd> / <kbd>↑</kbd> / 右クリック</td></tr>
+      <tr><th>走る</th><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー（スマホは十字ボタン）</td></tr>
+      <tr><th>ねらって投げる</th><td>クリック / タップ（押しっぱなしで連投）</td></tr>
     </table>
-    <p class="tip">💡 受けた数もスコア！ 群衆の前に立てばトマトの雨。でも視界は真っ赤に…</p>
+    <p class="tip">🏆 スコア ＝ 当てた数 − 受けた数。60秒でたくさん当てて、なるべく当たらないように！</p>
     <div class="buttons">
       <button id="btnGo" class="btn primary">号砲を待つ！</button>
     </div>
@@ -54,7 +52,7 @@
     <div class="scores">
       <div class="score-box"><span class="label">当てた数</span><span id="rHits" class="num">0</span></div>
       <div class="score-box"><span class="label">受けた数</span><span id="rRecv" class="num">0</span></div>
-      <div class="score-box total"><span class="label">合計</span><span id="rTotal" class="num">0</span></div>
+      <div class="score-box total"><span class="label">スコア</span><span id="rTotal" class="num">0</span></div>
     </div>
     <p id="rRank" class="rank"></p>
     <p id="rDetail" class="detail"></p>
@@ -70,13 +68,11 @@
 </section>
 
 <div id="touch" class="hidden">
-  <div class="tgroup">
-    <button data-k="left" aria-label="左へ">◀</button>
-    <button data-k="right" aria-label="右へ">▶</button>
-  </div>
-  <div class="tgroup">
-    <button data-k="duck">しゃがむ</button>
-    <button data-k="wipe">拭く</button>
+  <div class="dpad">
+    <button data-k="up" class="up" aria-label="前へ">▲</button>
+    <button data-k="left" class="left" aria-label="左へ">◀</button>
+    <button data-k="right" class="right" aria-label="右へ">▶</button>
+    <button data-k="down" class="down" aria-label="後ろへ">▼</button>
   </div>
 </div>
 

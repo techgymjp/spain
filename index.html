@@ -13,9 +13,10 @@
 <title>ラ・トマティーナ</title>
 <meta name="description" content="スペイン・ブニョールのトマト祭り「ラ・トマティーナ」を追体験するWEBゲーム。街を走って逃げて投げる60秒間のトマト合戦！">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍅</text></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"> <!-- web-only -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin> <!-- web-only -->
+<!-- フォントの読み込みを待たずに画面とスクリプトを動かす（電波が悪いと固まるため）。アプリでは使わない -->
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'"> <!-- web-only -->
 <link rel="stylesheet" href="style.css">
 </head>
 <body>

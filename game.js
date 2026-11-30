@@ -2301,9 +2301,11 @@ function updatePlayer(dt) {
       G.crouchGot = true;
       if (h && h.n > 0) {
         const got = Math.min(2, h.n, MAX_AMMO - G.ammo);
-        h.n -= got; G.ammo += got; G.picked += got;
-        for (let i = 0; i < got; i++) sfx.pick(0.9, i * 0.2, 1 + i * 0.19);   // 拾った個数だけ「チャリーン」（2個目は少し高く）
-        const Q = toScreenSafe(pl.x, 2.0, pl.z); addFloat(Q.x, Q.y, tr('float.picked', { n: got }), '#9cff8a'); G.heapDirty = true;
+        if (got > 0) {
+          h.n -= got; G.ammo += got; G.picked += got;
+          for (let i = 0; i < got; i++) sfx.pick(0.9, i * 0.2, 1 + i * 0.19);   // 拾った個数だけ「チャリーン」（2個目は少し高く）
+          const Q = toScreenSafe(pl.x, 2.0, pl.z); addFloat(Q.x, Q.y, tr('float.picked', { n: got }), '#9cff8a'); G.heapDirty = true;
+        }
       }
     }
   } else if (G.ammo < MAX_AMMO && G.stun <= 0 && inPlay()) {
@@ -2720,4 +2722,4 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-window.__tomatina = { get G() { return G; }, get phase() { return phase; }, cam, pl, startCountdown, renderer, scene, keys, TEST, THROW_T, get PLAYER_H() { return PLAYER_H; }, step(sec) { for (let t = 0; t < sec; t += 1 / 30) update(1 / 30); }, bench(n = 30) { const t0 = performance.now(); for (let i = 0; i < n; i++) { update(1 / 60); syncScene(); } return (performance.now() - t0) / n; } }; // @web-only（スクリーンショット撮影・動作確認用。アプリ用のビルドでは取り除く）
+window.__tomatina = { get G() { return G; }, get phase() { return phase; }, cam, pl, startCountdown, toScreen, renderer, scene, keys, TEST, THROW_T, get PLAYER_H() { return PLAYER_H; }, step(sec) { for (let t = 0; t < sec; t += 1 / 30) update(1 / 30); }, bench(n = 30) { const t0 = performance.now(); for (let i = 0; i < n; i++) { update(1 / 60); syncScene(); } return (performance.now() - t0) / n; } }; // @web-only（スクリーンショット撮影・動作確認用。アプリ用のビルドでは取り除く）

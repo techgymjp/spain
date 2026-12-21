@@ -48,9 +48,9 @@ h3 { margin: 0 0 6px; font-size: 16px; color: var(--red-dark); }
 .best { margin: 14px 0 0; color: #7a4a3a; font-size: 14px; min-height: 1em; }
 .red { color: var(--red); font-weight: 800; }
 
-.rules { text-align: left; padding-left: 1.4em; margin: 0 0 16px; line-height: 1.6; font-size: 15px; }
+.rules { text-align: start; padding-inline-start: 1.4em; padding-inline-end: 0; margin: 0 0 16px; line-height: 1.6; font-size: 15px; }
 .rules li { margin-bottom: 6px; }
-.keys { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+.keys { width: 100%; border-collapse: collapse; font-size: 14px; text-align: start; }
 .keys th, .keys td { padding: 6px 8px; border-bottom: 1px dashed rgba(163,20,12,.25); }
 .keys th { width: 42%; color: var(--red-dark); }
 kbd {
@@ -67,8 +67,8 @@ kbd {
 .score-box .num { display: block; font-size: clamp(30px, 8vw, 44px); font-weight: 800; line-height: 1.2; }
 .rank { font-size: 20px; font-weight: 800; color: var(--red-dark); margin: 6px 0; }
 .detail { font-size: 13px; color: #6a4a40; margin: 0 0 10px; }
-.trivia { text-align: left; background: #fff; border-radius: 12px; padding: 12px 14px; }
-.trivia ul { margin: 0; padding-left: 1.2em; font-size: 13.5px; line-height: 1.6; }
+.trivia { text-align: start; background: #fff; border-radius: 12px; padding: 12px 14px; }
+.trivia ul { margin: 0; padding-inline-start: 1.2em; padding-inline-end: 0; font-size: 13.5px; line-height: 1.6; }
 
 /* スマホ操作（nazka と同じ配置）：左＝移動スティック、右＝スワイプで照準、右下＝投げる */
 #touch { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
@@ -104,9 +104,15 @@ kbd {
 }
 
 /* 言語切替 */
-.langs { display: flex; justify-content: center; gap: 6px; margin: -6px 0 10px; }
-.langs button { font-family: var(--font); font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 2px solid rgba(232,41,28,.4); background: #fff; color: var(--red-dark); cursor: pointer; }
-.langs button.on { background: var(--red); border-color: var(--red); color: #fff; }
+.langs { display: flex; justify-content: center; align-items: center; gap: 6px; margin: -6px 0 10px; font-size: 16px; }
+.langs select { font-family: var(--font); font-weight: 800; font-size: 14px; padding: 4px 28px 4px 12px; border-radius: 999px; border: 2px solid rgba(232,41,28,.4); background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23b51a10'/%3E%3C/svg%3E") no-repeat right 11px center; color: var(--red-dark); cursor: pointer; -webkit-appearance: none; appearance: none; max-width: 70vw; }
+[dir="rtl"] .langs select { padding: 4px 12px 4px 28px; background-position: left 11px center; }
+/* 言語ごとに字形の合うフォントを優先する */
+:root:lang(ko) { --font: "M PLUS Rounded 1c", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+:root:lang(zh-TW) { --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "M PLUS Rounded 1c", sans-serif; }
+:root:lang(th) { --font: "Noto Sans Thai", "M PLUS Rounded 1c", "Thonburi", "Tahoma", sans-serif; }
+:root:lang(ar) { --font: "Noto Sans Arabic", "M PLUS Rounded 1c", "Geeza Pro", "Tahoma", sans-serif; }
+:root:lang(vi) { --font: "M PLUS Rounded 1c", "Noto Sans", "Segoe UI", Roboto, sans-serif; }
 /* 端末に合った操作説明だけを表示 */
 html.touch .pc-only { display: none; }
 html:not(.touch) .sp-only { display: none; }
@@ -130,7 +136,7 @@ html:not(.touch) .sp-only { display: none; }
   .kicker { font-size: 12px; }
   .lead { font-size: 13.5px; line-height: 1.5; margin: 0 0 8px; }
   .langs { margin: -2px 0 6px; }
-  .langs button { padding: 2px 10px; font-size: 12px; }
+  .langs select { font-size: 12.5px; padding-top: 2px; padding-bottom: 2px; }
   .buttons { margin-top: 8px; }
   .btn { padding: 9px 24px; font-size: 16px; }
   .best { margin-top: 6px; font-size: 12px; }

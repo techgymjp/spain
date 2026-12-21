@@ -22,6 +22,9 @@ const BATTLE_DUR = 60;
 const CEASE_DUR = 3.5;
 const TAU = Math.PI * 2;
 const FONT = '"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif';
+// 画面の文字（HUD）は表示中の言語に合ったフォントを使う（style.css の --font）
+let HUD_FONT = FONT;
+const syncHudFont = () => { const f = getComputedStyle(document.documentElement).getPropertyValue('--font').trim(); HUD_FONT = f || FONT; };
 const tr = (k, v) => window.I18N.t(k, v);
 const COARSE = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
@@ -1565,9 +1568,12 @@ function rrect(x, y, w, h, r) {
   else ctx.rect(x, y, w, h);
 }
 function limb(ax, ay, bx, by, w, c) { ctx.strokeStyle = c; ctx.lineWidth = Math.max(0.6, w); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); }
-function text(str, x, y, size, color, align = 'center', stroke = 'rgba(0,0,0,.6)') {
-  ctx.font = `800 ${size}px ${FONT}`;
+function text(str, x, y, size, color, align = 'center', stroke = 'rgba(0,0,0,.6)', maxW) {
+  ctx.font = `800 ${size}px ${HUD_FONT}`;
+  if (maxW) { const w = ctx.measureText(str).width; if (w > maxW) { size = Math.max(9, size * maxW / w); ctx.font = `800 ${size}px ${HUD_FONT}`; } }
   ctx.textAlign = align; ctx.textBaseline = 'middle';
+  // アラビア文字を含む文だけ右から左に（¡Se acabó! などの記号の位置が崩れないように）
+  ctx.direction = /[\u0590-\u08ff]/.test(str) ? 'rtl' : 'ltr';
   if (stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size / 6); ctx.strokeStyle = stroke; ctx.strokeText(str, x, y); }
   ctx.fillStyle = color; ctx.fillText(str, x, y);
 }
@@ -1802,7 +1808,20 @@ function musicOff() { A.song.wanted = false; if (A.song.src) { try { A.song.src.
 // ================= フェーズ遷移 =================
 const $ = (id) => document.getElementById(id);
 const screens = ['title', 'rules', 'result', 'pause', 'extend'];
-function showScreen(id) { screens.forEach((s) => $(s).classList.toggle('hidden', s !== id)); }
+function showScreen(id) { screens.forEach((s) => $(s).classList.toggle('hidden', s !== id)); fitScreen(); }
+// 文の長い言語でもカードが画面に収まるように少し縮める（縮めすぎる場合はスクロール）
+function fitScreen() {
+  for (const s of screens) {
+    const el = $(s); if (!el || el.classList.contains('hidden')) continue;
+    const card = el.querySelector('.card'); if (!card) continue;
+    card.style.zoom = '';
+    const cs = getComputedStyle(el);
+    const avail = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const h = card.offsetHeight;
+    if (h > avail) card.style.zoom = String(Math.max(0.7, avail / h));
+  }
+}
+addEventListener('resize', () => fitScreen());
 // Android アプリ（Capacitor）で動いているか。Web 版では Capacitor がないので何もしない
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const plugin = (name) => (NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins[name] : null);
@@ -2632,7 +2651,7 @@ function drawHUD() {
   const el = phase === 'battle' ? G.elapsed : phase === 'cease' ? BATTLE_DUR : 0;
   const remain = Math.max(0, BATTLE_DUR - el);
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(14, 12, 210, 64, 14); ctx.fill();
-  text(tr('hud.left'), 30, 34, 15, '#fff', 'left', null);
+  text(tr('hud.left'), 30, 34, 15, '#fff', 'left', null, 92);
   text(remain.toFixed(1) + tr('hud.sec'), 212, 38, 30, remain < 10 ? '#ff7b6b' : '#fff', 'right', null);
   ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(26, 60, 186, 7);
   ctx.fillStyle = '#e8291c'; ctx.fillRect(26, 60, 186 * (el / BATTLE_DUR), 7);
@@ -2640,7 +2659,7 @@ function drawHUD() {
   {
     const x0 = W - 330, y0 = 82, w = 270;
     ctx.fillStyle = 'rgba(0,0,0,.35)'; rrect(x0, y0, w, 22, 11); ctx.fill();
-    text(tr('hud.where'), x0 + 10, y0 + 11, 11, '#fff', 'left', null);
+    text(tr('hud.where'), x0 + 10, y0 + 11, 11, '#fff', 'left', null, 62);
     text('⛪', x0 + w - 10, y0 + 11, 12, '#fff', 'right', null);
     const bx = x0 + 78, bw = w - 108;
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(bx, y0 + 9, bw, 4);
@@ -2650,13 +2669,13 @@ function drawHUD() {
   }
   // スコア
   ctx.fillStyle = 'rgba(0,0,0,.45)'; rrect(W - 330, 12, 270, 64, 14); ctx.fill();
-  text(tr('hud.hits'), W - 300, 30, 14, '#fff', 'center', null);
+  text(tr('hud.hits'), W - 300, 30, 14, '#fff', 'center', null, 84);
   text(String(G.hits), W - 300, 56, 30, '#ffe14d', 'center', null);
-  text(tr('hud.recv'), W - 210, 30, 14, '#fff', 'center', null);
+  text(tr('hud.recv'), W - 210, 30, 14, '#fff', 'center', null, 84);
   text(String(G.received), W - 210, 56, 30, '#ffb3a8', 'center', null);
-  text(tr('hud.total'), W - 115, 30, 14, '#fff', 'center', null);
+  text(tr('hud.total'), W - 115, 30, 14, '#fff', 'center', null, 84);
   text(String(score()), W - 115, 56, 30, '#fff', 'center', null);
-  if (G.combo > 1) text(tr('hud.combo', { n: G.combo }), W - 195, 124, 20, '#ffe14d');
+  if (G.combo > 1) text(tr('hud.combo', { n: G.combo }), W - 195, 124, 20, '#ffe14d', 'center', 'rgba(0,0,0,.6)', 260);
   // 弾数
   const ay = isTouch ? 84 : H - 62;
   // 文字は出さず、手持ちのトマトの数だけ表示（空のまま投げようとすると赤く点滅）
@@ -2684,18 +2703,18 @@ function drawHUD() {
       text(t.x > pl.x ? '⚠ ←' : '⚠ →', W / 2, 132, 30, '#ffd54a');
     }
   }
-  if (G.stun > 0) text(tr('hud.stun'), W / 2, H / 2, 36, '#ffb3a8');
+  if (G.stun > 0) text(tr('hud.stun'), W / 2, H / 2, 36, '#ffb3a8', 'center', 'rgba(0,0,0,.6)', W - 40);
   // 通知は画面上寄りに最大3行（終了中は出さない：¡Se acabó! と重ならないように）
   if (phase !== 'cease') G.msgs.slice(0, 3).forEach((m, i) => {
     ctx.globalAlpha = Math.min(1, m.life * 2);
-    text(m.t, W / 2, 168 + i * 32, m.big && i === 0 ? 26 : 20, m.color);
+    text(m.t, W / 2, 168 + i * 32, m.big && i === 0 ? 26 : 20, m.color, 'center', 'rgba(0,0,0,.6)', W - 40);
     ctx.globalAlpha = 1;
   });
   for (const f of G.floats) { ctx.globalAlpha = Math.min(1, f.life * 2); text(f.t, f.x, f.y, 20, f.color); ctx.globalAlpha = 1; }
   if (phase === 'countdown') {
     ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, 0, W, H);
     const c = Math.ceil(COUNTDOWN - G.timer);
-    text(tr('cd.wait'), W / 2, H / 2 - 90, 28, '#fff');
+    text(tr('cd.wait'), W / 2, H / 2 - 90, 28, '#fff', 'center', 'rgba(0,0,0,.6)', W - 40);
     text(String(c), W / 2, H / 2, 110, '#ffe14d');
   }
   if (phase === 'battle' && remain <= 5 && remain > 0) text(String(Math.ceil(remain)), W / 2, H / 2 + 40, 84, 'rgba(255,225,77,.85)');
@@ -2715,7 +2734,8 @@ newWorld();
   let prog = 0;
   const label = () => { btn.textContent = btn.disabled ? tr('loading', { p: Math.round(prog * 100) }) : tr('btn.play'); };
   btn.disabled = true; label();
-  window.I18N.onChange(() => { label(); updateBest(null); });
+  syncHudFont();
+  window.I18N.onChange(() => { syncHudFont(); label(); updateBest(null); fitScreen(); });
   const finish = () => { btn.disabled = false; label(); };
   preloadSounds((r) => { prog = r; label(); })
     .then(finish, (e) => { console.warn('sound preload failed', e); soundReady = true; finish(); });

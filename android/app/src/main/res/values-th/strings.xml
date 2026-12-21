@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Short name on the home screen (Thai) -->
+    <string name="app_name">โทมาตีนา</string>
+    <string name="title_activity_main">โทมาตีนา</string>
+</resources>

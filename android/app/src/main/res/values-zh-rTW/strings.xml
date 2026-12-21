@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Short name on the home screen (Traditional Chinese) -->
+    <string name="app_name">番茄節</string>
+    <string name="title_activity_main">番茄節</string>
+</resources>

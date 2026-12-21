@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"> <!-- web-only -->
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin> <!-- web-only -->
 <!-- フォントの読み込みを待たずに画面とスクリプトを動かす（電波が悪いと固まるため）。アプリでは使わない -->
-<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'"> <!-- web-only -->
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Noto+Sans+KR:wght@500;800&family=Noto+Sans+TC:wght@500;800&family=Noto+Sans+Thai:wght@500;800&family=Noto+Sans+Arabic:wght@500;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'"> <!-- web-only -->
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -24,7 +24,7 @@
 
 <section id="title" class="screen">
   <div class="card">
-    <div class="langs"><button data-lang="ja">日本語</button><button data-lang="en">English</button><button data-lang="es">Español</button></div>
+    <div class="langs"><span aria-hidden="true">🌐</span><select id="langSel" data-i18n-label="lang.label"></select></div>
     <p class="kicker" data-i18n="title.kicker"></p>
     <h1 data-i18n="title.name"></h1>
     <p class="lead" data-i18n="title.short"></p>
@@ -122,8 +122,23 @@
 <div id="safe" aria-hidden="true"></div>
 <div id="rotate" aria-hidden="true"><div><div class="phone">📱</div><span data-i18n="rotate"></span></div></div>
 
-<button id="mute" aria-label="サウンド切替">🔊</button>
+<button id="mute" data-i18n-label="aria.mute" aria-label="Sound">🔊</button>
 
+<script src="lang/ja.js"></script>
+<script src="lang/en.js"></script>
+<script src="lang/es.js"></script>
+<script src="lang/pt.js"></script>
+<script src="lang/de.js"></script>
+<script src="lang/fr.js"></script>
+<script src="lang/it.js"></script>
+<script src="lang/ko.js"></script>
+<script src="lang/zh-TW.js"></script>
+<script src="lang/id.js"></script>
+<script src="lang/ru.js"></script>
+<script src="lang/vi.js"></script>
+<script src="lang/tr.js"></script>
+<script src="lang/th.js"></script>
+<script src="lang/ar.js"></script>
 <script src="i18n.js"></script>
 <script src="js/ads-config.js"></script>
 <script src="js/build-info.js"></script>

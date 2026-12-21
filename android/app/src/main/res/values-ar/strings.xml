@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Short name on the home screen (Arabic) -->
+    <string name="app_name">توماتينا</string>
+    <string name="title_activity_main">توماتينا</string>
+</resources>

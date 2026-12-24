@@ -96,6 +96,7 @@
   "2002 wurde sie in Spanien zum Fest von internationalem touristischem Interesse erklärt."
  ],
  "aria.mute": "Ton an/aus",
+ "link.play": "Android-App bei Google Play",
  "lang.label": "Sprache"
 },
 };

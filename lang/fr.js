@@ -96,6 +96,7 @@
   "En 2002, elle a été déclarée Fête d'intérêt touristique international en Espagne."
  ],
  "aria.mute": "Activer/couper le son",
+ "link.play": "Application Android sur Google Play",
  "lang.label": "Langue"
 },
 };

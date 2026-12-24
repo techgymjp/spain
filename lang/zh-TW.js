@@ -96,6 +96,7 @@
   "2002年被西班牙指定為「國際觀光節慶」。"
  ],
  "aria.mute": "開啟／關閉音效",
+ "link.play": "Android 版請到 Google Play 下載",
  "lang.label": "語言"
 },
 };

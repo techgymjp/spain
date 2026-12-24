@@ -96,6 +96,7 @@
   "2002年、スペインの「国際観光祭（Fiesta de Interés Turístico Internacional）」に指定されました。"
  ],
  "aria.mute": "サウンドのオン・オフ",
+ "link.play": "Android アプリ版は Google Play で",
  "lang.label": "言語"
 },
 };

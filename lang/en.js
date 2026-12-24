@@ -96,6 +96,7 @@
   "In 2002 it was declared a Festival of International Tourist Interest in Spain."
  ],
  "aria.mute": "Sound on/off",
+ "link.play": "Get the Android app on Google Play",
  "lang.label": "Language"
 },
 };

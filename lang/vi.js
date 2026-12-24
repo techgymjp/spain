@@ -96,6 +96,7 @@
   "Năm 2002, lễ hội được công nhận là Lễ hội có giá trị du lịch quốc tế của Tây Ban Nha."
  ],
  "aria.mute": "Bật/tắt âm thanh",
+ "link.play": "Ứng dụng Android trên Google Play",
  "lang.label": "Ngôn ngữ"
 },
 };

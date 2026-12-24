@@ -96,6 +96,7 @@
   "2002년 스페인의 \"국제 관광 축제\"로 지정되었습니다."
  ],
  "aria.mute": "소리 켜기/끄기",
+ "link.play": "Android 앱은 Google Play에서",
  "lang.label": "언어"
 },
 };

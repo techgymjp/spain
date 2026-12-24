@@ -96,6 +96,7 @@
   "Pada 2002 festival ini dinyatakan sebagai Festival Wisata Internasional di Spanyol."
  ],
  "aria.mute": "Suara nyala/mati",
+ "link.play": "Aplikasi Android di Google Play",
  "lang.label": "Bahasa"
 },
 };

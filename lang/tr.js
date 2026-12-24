@@ -96,6 +96,7 @@
   "2002'de İspanya'da Uluslararası Turistik Öneme Sahip Festival ilan edildi."
  ],
  "aria.mute": "Sesi aç/kapat",
+ "link.play": "Android uygulaması Google Play'de",
  "lang.label": "Dil"
 },
 };

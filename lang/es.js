@@ -96,6 +96,7 @@
   "En 2002 fue declarada Fiesta de Interés Turístico Internacional."
  ],
  "aria.mute": "Activar/desactivar sonido",
+ "link.play": "Versión para Android en Google Play",
  "lang.label": "Idioma"
 },
 };

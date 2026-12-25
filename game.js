@@ -2107,8 +2107,10 @@ Ads.initDone.then(() => { if (Ads.privacyOptionsRequired) $('adPrivacy').classLi
 $('adPrivacyLink').addEventListener('click', (e) => { e.preventDefault(); Ads.showPrivacyOptions(); });
 Ads.setBanner(true);   // トップ画面ではバナーを出す（アプリのみ。プレイ中は出さない）
 // ---- 結果のシェア ----
-const GAME_URL = 'https://techgym.jp/column/claude-code-game-tomatina/';   // シェアで紹介するページ
-const shareText = () => (tr('share', { h: G.hits, r: G.received, s: score(), rank: rankOf(G.hits, G.received), url: '' }).trim() + (G.extended ? tr('share.ext', { n: G.extended }) : ''));
+const GAME_URL = 'https://techgymjp.github.io/spain/';   // シェアで紹介するページ（Web 版のゲーム）
+const SHARE_TAG = '#techgym';   // 共有文に付けるハッシュタグ（X は hashtags パラメータで付けるので本文には入れない）
+const shareText = (tag = true) => (tr('share', { h: G.hits, r: G.received, s: score(), rank: rankOf(G.hits, G.received), url: '' }).trim() + (G.extended ? tr('share.ext', { n: G.extended }) : '') + (tag ? ' ' + SHARE_TAG : ''));
+const xIntent = () => `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText(false))}&url=${encodeURIComponent(GAME_URL)}&hashtags=LaTomatina,techgym`;
 function openShare(url) { window.open(url, '_blank', 'noopener,noreferrer,width=600,height=560'); }
 $('btnShareNative').addEventListener('click', async () => {
   const text = shareText();
@@ -2117,9 +2119,9 @@ $('btnShareNative').addEventListener('click', async () => {
     try { await nativeShare.share({ title: tr('doc.title'), text, url: GAME_URL, dialogTitle: tr('share.h') }); } catch (e) { /* キャンセル */ }
   } else if (navigator.share) {
     try { await navigator.share({ title: tr('doc.title'), text, url: GAME_URL }); } catch (e) { /* キャンセル */ }
-  } else openShare(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(GAME_URL)}&hashtags=LaTomatina`);
+  } else openShare(xIntent());
 });
-$('shareX').addEventListener('click', () => openShare(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText())}&url=${encodeURIComponent(GAME_URL)}&hashtags=LaTomatina`));
+$('shareX').addEventListener('click', () => openShare(xIntent()));
 $('shareLine').addEventListener('click', () => openShare(`https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(GAME_URL)}&text=${encodeURIComponent(shareText())}`));
 $('shareFb').addEventListener('click', () => openShare(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(GAME_URL)}`));
 $('btnShare').addEventListener('click', () => {
